@@ -408,3 +408,14 @@
   date: "2026-11-29"
   kind: "true"
   category: railway
+- id: 032-snow-star-puzzle
+  claim: "An invented puzzle: on the evening of a town's tree lighting the golden star vanishes from the town hall steps, and the dry star-shaped patch it left in the snow shows it was taken after the snow stopped at six, when only one of the three suspects has no alibi."
+  topics: [stolen-tree-star, dry-patch-in-snow, snowfall-alibi, tree-lighting]
+  sources: []
+  scores: {strange: 4, obscurity: 5, people: 5, visual: 5, provable: 5}
+  status: coded
+  reason: ""
+  video: 032-snow-star-puzzle
+  date: "2026-11-29"
+  kind: "puzzle"
+  category: mystery

@@ -63,6 +63,8 @@ import V030, { FRAMES as F030 } from "../videos/030-schilda-sunlight-sacks/Video
 import W030 from "../videos/030-schilda-sunlight-sacks/words.json";
 import V031, { FRAMES as F031 } from "../videos/031-cycloped-horse-engine/Video";
 import W031 from "../videos/031-cycloped-horse-engine/words.json";
+import V032, { FRAMES as F032 } from "../videos/032-snow-star-puzzle/Video";
+import W032 from "../videos/032-snow-star-puzzle/words.json";
 
 export type VideoEntry = { id: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -98,6 +100,7 @@ export const VIDEOS: VideoEntry[] = [
   { id: "029-denby-dale-buried-pie", Component: V029, frames: F029, words: W029 as Word[] },
   { id: "030-schilda-sunlight-sacks", Component: V030, frames: F030, words: W030 as Word[] },
   { id: "031-cycloped-horse-engine", Component: V031, frames: F031, words: W031 as Word[] },
+  { id: "032-snow-star-puzzle", Component: V032, frames: F032, words: W032 as Word[] },
 ];
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";
