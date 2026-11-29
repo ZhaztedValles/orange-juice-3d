@@ -461,3 +461,16 @@
   date: "2026-11-30"
   kind: "true"
   category: sport
+- id: 036-bank-forgery-missing-date
+  claim: "Between January and February 1873 four Americans led by Austin Bidwell took about one hundred thousand pounds from the Bank of England with forged bills of exchange, and the fraud was uncovered when two bills arrived with the acceptance date left blank."
+  topics: [bank-of-england-forgery, bidwell-brothers, forged-bills, missing-date]
+  sources:
+    - https://en.wikipedia.org/wiki/1873_Bank_of_England_forgeries
+    - https://www.oldbaileyonline.org/record/t18730818-483
+  scores: {strange: 5, obscurity: 4, people: 5, visual: 4, provable: 4}
+  status: coded
+  reason: ""
+  video: 036-bank-forgery-missing-date
+  date: "2026-11-30"
+  kind: "true-crime"
+  category: forgery
