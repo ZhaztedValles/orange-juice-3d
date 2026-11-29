@@ -240,5 +240,4 @@ export const dofAt = (f: number) => {
 export type Fg = { a: number; b: number; kit: string; pos: V3; s?: number; yaw?: number };
 export const FOREGROUND: Fg[] = [
   { a: 390, b: 517, kit: "lantern", pos: [JX + 3.4, Y, JZ + 3.6], s: 1.6 },
-  { a: 1706, b: 1851, kit: "banner-red", pos: [X_FIN + 17.5, D0, YZ - 12.5], s: 3.0 },
 ];
