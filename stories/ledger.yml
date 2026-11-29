@@ -419,3 +419,17 @@
   date: "2026-11-29"
   kind: "puzzle"
   category: mystery
+- id: 033-koepenick-false-captain
+  claim: "On the sixteenth of October 1906 the out-of-work shoemaker Wilhelm Voigt put on a second-hand Prussian captain's uniform, took command of a squad of real soldiers in the street, occupied Koepenick town hall, arrested the mayor and walked off with about four thousand marks of the town's cash against a receipt."
+  topics: [captain-of-koepenick, wilhelm-voigt, fake-uniform, town-hall]
+  sources:
+    - https://en.wikipedia.org/wiki/Wilhelm_Voigt
+    - https://www.visitberlin.de/en/rathaus-kopenick
+    - https://www.history.com/this-day-in-history/october-16/a-shoemaker-leads-german-soldiers-in-a-robbery
+  scores: {strange: 5, obscurity: 3, people: 5, visual: 5, provable: 5}
+  status: coded
+  reason: ""
+  video: 033-koepenick-false-captain
+  date: "2026-11-29"
+  kind: "true"
+  category: con
