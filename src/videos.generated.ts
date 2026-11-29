@@ -67,6 +67,8 @@ import V032, { FRAMES as F032 } from "../videos/032-snow-star-puzzle/Video";
 import W032 from "../videos/032-snow-star-puzzle/words.json";
 import V033, { FRAMES as F033 } from "../videos/033-koepenick-false-captain/Video";
 import W033 from "../videos/033-koepenick-false-captain/words.json";
+import V034, { FRAMES as F034 } from "../videos/034-alexander-column-capstans/Video";
+import W034 from "../videos/034-alexander-column-capstans/words.json";
 
 export type VideoEntry = { id: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -104,6 +106,7 @@ export const VIDEOS: VideoEntry[] = [
   { id: "031-cycloped-horse-engine", Component: V031, frames: F031, words: W031 as Word[] },
   { id: "032-snow-star-puzzle", Component: V032, frames: F032, words: W032 as Word[] },
   { id: "033-koepenick-false-captain", Component: V033, frames: F033, words: W033 as Word[] },
+  { id: "034-alexander-column-capstans", Component: V034, frames: F034, words: W034 as Word[] },
 ];
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";

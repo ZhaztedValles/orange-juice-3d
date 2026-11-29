@@ -433,3 +433,16 @@
   date: "2026-11-29"
   kind: "true"
   category: con
+- id: 034-alexander-column-capstans
+  claim: "On the thirtieth of August 1832 about three thousand soldiers, sailors and workers turning sixty capstans raised the roughly six-hundred-tonne granite shaft of the Alexander Column onto its pedestal in Saint Petersburg in under two hours, and it was set with no fastening at all, held in place by its own weight."
+  topics: [alexander-column, montferrand, capstans, granite-monolith]
+  sources:
+    - https://www.encspb.ru/object/2804005222?lc=en
+    - https://en.wikipedia.org/wiki/Alexander_Column
+  scores: {strange: 4, obscurity: 4, people: 5, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: 034-alexander-column-capstans
+  date: "2026-11-29"
+  kind: "how-it-works"
+  category: engineering
