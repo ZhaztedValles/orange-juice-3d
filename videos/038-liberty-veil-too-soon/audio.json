@@ -1,0 +1,173 @@
+{
+ "music": [
+  {
+   "from": 0.0,
+   "to": 5.7,
+   "mood": "hook"
+  },
+  {
+   "from": 5.7,
+   "to": 21.7,
+   "mood": "playful"
+  },
+  {
+   "from": 21.7,
+   "to": 44.45,
+   "mood": "tension"
+  },
+  {
+   "from": 44.45,
+   "to": 46.55,
+   "mood": "none"
+  },
+  {
+   "from": 46.55,
+   "to": 53.45,
+   "mood": "march"
+  },
+  {
+   "from": 53.45,
+   "to": 62.6,
+   "mood": "playful"
+  },
+  {
+   "from": 62.6,
+   "to": 69.0,
+   "mood": "warm"
+  }
+ ],
+ "key": "D",
+ "bpm": 116,
+ "sfx": [
+  {
+   "t": 0.0,
+   "kind": "water_bed",
+   "dur": 5.6,
+   "gain_db": -14
+  },
+  {
+   "t": 2.3,
+   "kind": "flag_flutter",
+   "dur": 1.2,
+   "gain_db": -8
+  },
+  {
+   "t": 3.1,
+   "kind": "whoa",
+   "dur": 0.9,
+   "gain_db": -10
+  },
+  {
+   "t": 5.7,
+   "kind": "water_bed",
+   "dur": 15.9,
+   "gain_db": -13
+  },
+  {
+   "t": 5.7,
+   "kind": "breeze",
+   "dur": 15.9,
+   "gain_db": -14
+  },
+  {
+   "t": 16.3,
+   "kind": "creak",
+   "dur": 0.6,
+   "gain_db": -12
+  },
+  {
+   "t": 21.65,
+   "kind": "breeze",
+   "dur": 12.0,
+   "gain_db": -10
+  },
+  {
+   "t": 21.65,
+   "kind": "water_bed",
+   "dur": 8.0,
+   "gain_db": -12
+  },
+  {
+   "t": 39.6,
+   "kind": "flag_flutter",
+   "dur": 1.2,
+   "gain_db": -10
+  },
+  {
+   "t": 41.45,
+   "kind": "creak",
+   "dur": 0.7,
+   "gain_db": -8
+  },
+  {
+   "t": 42.9,
+   "kind": "flag_flutter",
+   "dur": 1.5,
+   "gain_db": -6
+  },
+  {
+   "t": 44.45,
+   "kind": "push_thump",
+   "gain_db": -6
+  },
+  {
+   "t": 46.5,
+   "kind": "column_stomp",
+   "gain_db": -2,
+   "pan": -0.3
+  },
+  {
+   "t": 47.1,
+   "kind": "column_stomp",
+   "gain_db": -4,
+   "pan": 0.3
+  },
+  {
+   "t": 47.9,
+   "kind": "column_stomp",
+   "gain_db": -5,
+   "pan": -0.1
+  },
+  {
+   "t": 46.6,
+   "kind": "applause",
+   "dur": 6.8,
+   "gain_db": -10
+  },
+  {
+   "t": 48.3,
+   "kind": "whoosh",
+   "dur": 1.5,
+   "gain_db": -10
+  },
+  {
+   "t": 53.45,
+   "kind": "water_bed",
+   "dur": 9.0,
+   "gain_db": -15
+  },
+  {
+   "t": 57.6,
+   "kind": "oof",
+   "gain_db": -12
+  },
+  {
+   "t": 58.4,
+   "kind": "breeze",
+   "dur": 4.2,
+   "gain_db": -11
+  },
+  {
+   "t": 62.6,
+   "kind": "water_bed",
+   "dur": 6.3,
+   "gain_db": -13
+  },
+  {
+   "t": 64.1,
+   "kind": "bird_chirps",
+   "dur": 4.8,
+   "gain_db": -15
+  }
+ ]
+}
