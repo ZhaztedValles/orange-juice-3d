@@ -102,7 +102,7 @@ const front = (cam: CamInfo, t: number, out: Stage, i: number, o: Outfit, okey: 
 };
 /** a skater gliding along x (dir +1 / -1): side view with a long slow stroke and a forward lean, or a front view */
 const skater = (cam: CamInfo, t: number, out: Stage, i: number, o: Outfit, okey: string, x: number, z: number, dir: number, ph: number, expr: Expr, lean = 0.12, wave = 0) => {
-  const v = viewOf(cam, x, z, dir, 0), phase = q((ph + t * 0.75) % 1, 8), y = D0 + 0.04;
+  const v = viewOf(cam, x, z, dir, 0), phase = q((ph + t * 0.75) % 1, 40), y = D0 + 0.04;
   const pl = person(cam, who(i, o, okey), x, y, z, { side: v.side, mirror: v.mirror },
     { mode: "march", phase, expr, blink: lidAt(t, i), lift: 30, ...(wave ? { wave } : {}) }, { mode: "march", phase, expr, blink: lidAt(t, i), stride: 1.2 * Math.max(0.3, v.fs) }, 1);
   if (v.side) { const right = dir * cam.right.x > 0; pl.roll = right ? -lean : lean; }

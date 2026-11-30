@@ -79,6 +79,8 @@ import V038, { FRAMES as F038 } from "../videos/038-liberty-veil-too-soon/Video"
 import W038 from "../videos/038-liberty-veil-too-soon/words.json";
 import V039, { FRAMES as F039 } from "../videos/039-elfsteden-hell-1963/Video";
 import W039 from "../videos/039-elfsteden-hell-1963/words.json";
+import V040, { FRAMES as F040 } from "../videos/040-channel-tunnel-horses/Video";
+import W040 from "../videos/040-channel-tunnel-horses/words.json";
 
 export type VideoEntry = { id: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -122,6 +124,7 @@ export const VIDEOS: VideoEntry[] = [
   { id: "037-paxton-lily-leaf", Component: V037, frames: F037, words: W037 as Word[] },
   { id: "038-liberty-veil-too-soon", Component: V038, frames: F038, words: W038 as Word[] },
   { id: "039-elfsteden-hell-1963", Component: V039, frames: F039, words: W039 as Word[] },
+  { id: "040-channel-tunnel-horses", Component: V040, frames: F040, words: W040 as Word[] },
 ];
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";
