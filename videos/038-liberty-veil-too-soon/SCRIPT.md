@@ -1,0 +1,16 @@
+# Facts: New York harbor, Thursday 28 October 1886, the dedication of the Statue of Liberty ("Liberty Enlightening the World", a gift from France) on Bedloe's Island. Rain and fog all day; visibility less than a quarter of a mile (NPS chronology); the mist began to lift around 3 pm (Untapped). A heavy canvas, and on the day a tricolour French flag, was draped over the statue's face (NPS chronology; Untapped: "shrouded in a French flag"; Bowery Boys: a "gigantic French flag", wet). The sculptor Frederic Auguste Bartholdi held a cord to pull the flag away; a series of signals was to be sent to him at the close of the speech by Senator William M. Evarts, chairman of the American Committee (Bowery Boys). Through a miscommunication, a pause in Evarts's speech was taken as the cue, and the flag was released too early, in the middle of his speech (NPS chronology: Bartholdi "releases the tricolor French flag draped across the Statue's face prematurely"; Untapped; Bowery Boys). Guns sounded, whistles and steam sirens of the boats, bands and cheers drowned out the rest of Evarts's oration and several speeches (NPS; Untapped quoting the Times; Bowery Boys). Ferdinand de Lesseps, head of the French delegation, remarked that steam, which had done so much good in the world, was just then doing them a good deal of injury (Bowery Boys). President Grover Cleveland was on the platform and accepted the statue for the United States (NPS). About 300 vessels took part in the water parade (NPS). The fireworks and the lighting of the statue were cancelled for the weather and held on 1 November (NPS). Who exactly misread the pause (Bartholdi or a helper) differs between sources: the video says only that someone took the pause for the end. Where Bartholdi stood differs between accounts: not stated.
+Sources: https://www.nps.gov/stli/learn/historyculture/liberty-island-a-chronology.htm, https://www.boweryboyshistory.com/2021/10/statue-of-liberty-turns-125-years-old.html, https://www.untappedcities.com/throw-back-thursday-1886-the-statue-of-liberty-is-dedicated/
+
+<!-- narration -->
+America's most famous statue was unveiled too early in the middle of a senator's big speech.
+It is New York in October eighteen eighty-six, and on an island in the harbor stands a copper giant from France with her face hidden under a huge French flag.
+Her sculptor Auguste Bartholdi holds the cord, and when Senator Evarts ends his speech a signal will tell him to pull.
+Ten minutes left and it is pouring, the fog is so thick the city can barely see the island and about three hundred boats wait all around with their whistles ready.
+Five minutes left and the president sits on the platform as Evarts begins.
+One minute left or so the plan says, but Evarts stops to take a breath and somebody takes that pause for the end and the signal goes up.
+Bartholdi pulls and the soaking flag slides off her face.
+Zero, far too soon.
+Cannons boom and bands play and whistles scream all over the harbor, and Evarts is still talking but nobody can hear a word.
+A French guest grumbled that steam had done the world much good but today it did them harm, and even the torch stayed dark because the rain cancelled the fireworks.
+So the lady who greets every ship started her life by interrupting a senator.
+<!-- /narration -->

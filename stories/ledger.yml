@@ -487,3 +487,17 @@
   date: "2026-11-30"
   kind: "true"
   category: botany
+- id: 038-liberty-veil-too-soon
+  claim: "At the dedication of the Statue of Liberty on the twenty-eighth of October 1886, in rain and fog, the French flag over the statue's face was released too early, in the middle of Senator William Evarts's speech, and the guns, whistles and steamboat sirens that answered it drowned out the rest of his address."
+  topics: [statue-of-liberty-dedication, liberty-veil, evarts-speech, bartholdi]
+  sources:
+    - https://www.nps.gov/stli/learn/historyculture/liberty-island-a-chronology.htm
+    - https://www.boweryboyshistory.com/2021/10/statue-of-liberty-turns-125-years-old.html
+    - https://www.untappedcities.com/throw-back-thursday-1886-the-statue-of-liberty-is-dedicated/
+  scores: {strange: 4, obscurity: 4, people: 5, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: 038-liberty-veil-too-soon
+  date: "2026-11-30"
+  kind: "countdown"
+  category: ceremony
