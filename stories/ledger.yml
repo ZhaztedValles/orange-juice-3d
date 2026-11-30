@@ -474,3 +474,16 @@
   date: "2026-11-30"
   kind: "true-crime"
   category: forgery
+- id: 037-paxton-lily-leaf
+  claim: "In 1849 at Chatsworth the gardener Joseph Paxton raised the giant Amazon water lily to its first flowers in England, stood his young daughter Annie on one of its leaves, and later cited the leaf's radiating ribs and cross-ribs as the inspiration for the glass houses that led to his Crystal Palace."
+  topics: [paxton-water-lily, annie-paxton, victoria-amazonica, crystal-palace]
+  sources:
+    - https://en.wikipedia.org/wiki/Joseph_Paxton
+    - https://www.vam.ac.uk/blog/museum-life/flowers-fit-for-a-crystal-palace
+  scores: {strange: 4, obscurity: 3, people: 4, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: 037-paxton-lily-leaf
+  date: "2026-11-30"
+  kind: "true"
+  category: botany

@@ -73,6 +73,8 @@ import V035, { FRAMES as F035 } from "../videos/035-icicle-ice-yacht-train/Video
 import W035 from "../videos/035-icicle-ice-yacht-train/words.json";
 import V036, { FRAMES as F036 } from "../videos/036-bank-forgery-missing-date/Video";
 import W036 from "../videos/036-bank-forgery-missing-date/words.json";
+import V037, { FRAMES as F037 } from "../videos/037-paxton-lily-leaf/Video";
+import W037 from "../videos/037-paxton-lily-leaf/words.json";
 
 export type VideoEntry = { id: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -113,6 +115,7 @@ export const VIDEOS: VideoEntry[] = [
   { id: "034-alexander-column-capstans", Component: V034, frames: F034, words: W034 as Word[] },
   { id: "035-icicle-ice-yacht-train", Component: V035, frames: F035, words: W035 as Word[] },
   { id: "036-bank-forgery-missing-date", Component: V036, frames: F036, words: W036 as Word[] },
+  { id: "037-paxton-lily-leaf", Component: V037, frames: F037, words: W037 as Word[] },
 ];
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";
