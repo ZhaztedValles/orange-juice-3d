@@ -1,0 +1,15 @@
+# Facts: Friesland, the Netherlands, Friday 18 January 1963: the Elfstedentocht (Eleven Cities Tour), a skating tour of about two hundred kilometres along the frozen canals and lakes of Friesland through its eleven cities, starting and finishing at Leeuwarden; skaters stamp a card in each city (NOS 2550561 shows a skater stamping her card in Franeker). It is only held when the ice is thick enough (after 1963 the next tour was in 1985, 22 years later: elfstedentocht.frl "After 22 years of silence"; Wikipedia). Weather: 20 cm of snow in Friesland, minus 18 degrees at the start, minus 4 at 09:00, a north-east wind that grew to strong during the day; many skaters dropped out with snow blindness (NOS 2410313, NOS 2550561; Wikipedia says an eastern wind). Numbers: NOS 2410313: of 9,852 who started only 127 reached Leeuwarden; NOS 2550561: 577 racers started and 58 finished, plus 9,294 tour riders of whom 69 finished; elfstedentocht.frl: "less than 1% of the participants managed to finish"; Wikipedia: 69 of 9,292. The video says "nearly ten thousand" and "about one in a hundred". The winner Reinier Paping (born 1931, so 31 years old) broke away from a leading group with Jeen van den Berg, Anton Verhoeven and Jan Uitham and skated more than half the tour alone; near Franeker, ten minutes ahead, he lay down off the ice with his legs in the air and a bystander handed him a coat (Paping in NOS 2410313). He finished in 10 hours 59 minutes, Jan Uitham second 22 minutes later (Wikipedia). It became known as "the hell of '63". The wind-chill explanation (moving air strips away the warm layer next to the skin) is general physics, told through blowing on hot soup.
+Sources: https://nos.nl/artikel/2410313-reinier-paping-won-op-een-bord-brinta-de-barre-tocht-van-1963, https://nos.nl/l/2550561, https://elfstedentocht.frl/en/tour/the-tour-of-1963/, https://en.wikipedia.org/wiki/Reinier_Paping
+
+<!-- narration -->
+In nineteen sixty-three, nearly ten thousand people started a skating race, and only about one in a hundred of them made it to the end.
+It was the Eleven Cities Tour, two hundred kilometres of frozen Dutch canals in Friesland.
+One January morning they set off at eighteen below zero, through deep snow, and then a hard wind rose from the east and blew snow across the ice, eyebrows froze white, toes went numb, and the glare off the snow left many of them almost blind.
+By nine it was only four below, so why were they colder than they had been at dawn?
+You see, wind steals warmth the way you cool hot soup by blowing on it, so each gust strips the warm layer off your skin and mild cold bites like frost.
+One by one, thousands of them stepped off the ice, but one skater, Reinier Paping, broke away and skated more than half the course alone.
+Near Franeker he was so far ahead he lay down in the snow, legs in the air, and a stranger handed him a coat.
+He won by twenty-two minutes, and then the ice was not thick enough for another race for twenty-two years.
+So the hardest race ever skated was won by a man who stopped for a lie-down.
+<!-- /narration -->
+<!-- /narration -->

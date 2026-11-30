@@ -501,3 +501,18 @@
   date: "2026-11-30"
   kind: "countdown"
   category: ceremony
+- id: 039-elfsteden-hell-1963
+  claim: "On the eighteenth of January 1963 nearly ten thousand skaters started the Elfstedentocht in Friesland at minus eighteen in deep snow and a rising north-east wind, only about one in a hundred finished, and the winner Reinier Paping had stopped near Franeker to lie in the snow with his legs in the air."
+  topics: [elfstedentocht-1963, reinier-paping, eleven-cities-tour, friesland-skating]
+  sources:
+    - https://nos.nl/artikel/2410313-reinier-paping-won-op-een-bord-brinta-de-barre-tocht-van-1963
+    - https://nos.nl/l/2550561
+    - https://elfstedentocht.frl/en/tour/the-tour-of-1963/
+    - https://en.wikipedia.org/wiki/Reinier_Paping
+  scores: {strange: 4, obscurity: 4, people: 5, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: 039-elfsteden-hell-1963
+  date: "2026-12-01"
+  kind: "true"
+  category: sport
