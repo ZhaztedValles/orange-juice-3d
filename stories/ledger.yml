@@ -558,3 +558,17 @@
   date: "2026-12-01"
   kind: "news"
   category: animals
+- id: 043-baikal-ice-railway
+  claim: "In February 1904, at the start of the war with Japan, Russia laid railway tracks straight across the frozen Lake Baikal under the direction of Prince Mikhail Khilkov, and because the ice could not be trusted with a locomotive, horses pulled the carriages across one at a time while the engines crossed in pieces."
+  topics: [baikal-ice-railway, khilkov, lake-baikal, trans-siberian]
+  sources:
+    - https://runeberg.org/siberia/0388.html
+    - https://en.wikipedia.org/wiki/Circum%E2%80%93Baikal_railway
+    - https://losthistory.net/russojapanesewar/railroad.html
+  scores: {strange: 5, obscurity: 4, people: 4, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: 043-baikal-ice-railway
+  date: "2026-12-02"
+  kind: "true"
+  category: railways
