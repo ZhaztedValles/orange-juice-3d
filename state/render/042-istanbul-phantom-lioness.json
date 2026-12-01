@@ -1,0 +1,9 @@
+{
+ "status": "held",
+ "reasons": [
+  "true peak 1.4 dBTP (want <= -1)"
+ ],
+ "attempts": 1,
+ "updated": "2026-12-01T11:24:19+00:00",
+ "source": "c7ed9f197e4c197f75a8bdc3aa49b7520574bf7d"
+}
