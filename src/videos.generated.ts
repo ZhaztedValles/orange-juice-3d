@@ -83,6 +83,8 @@ import V040, { FRAMES as F040 } from "../videos/040-channel-tunnel-horses/Video"
 import W040 from "../videos/040-channel-tunnel-horses/words.json";
 import V041, { FRAMES as F041 } from "../videos/041-langley-houseboat-plunge/Video";
 import W041 from "../videos/041-langley-houseboat-plunge/words.json";
+import V042, { FRAMES as F042 } from "../videos/042-istanbul-phantom-lioness/Video";
+import W042 from "../videos/042-istanbul-phantom-lioness/words.json";
 
 export type VideoEntry = { id: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -128,6 +130,7 @@ export const VIDEOS: VideoEntry[] = [
   { id: "039-elfsteden-hell-1963", Component: V039, frames: F039, words: W039 as Word[] },
   { id: "040-channel-tunnel-horses", Component: V040, frames: F040, words: W040 as Word[] },
   { id: "041-langley-houseboat-plunge", Component: V041, frames: F041, words: W041 as Word[] },
+  { id: "042-istanbul-phantom-lioness", Component: V042, frames: F042, words: W042 as Word[] },
 ];
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";
