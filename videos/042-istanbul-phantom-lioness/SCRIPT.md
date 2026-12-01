@@ -13,5 +13,5 @@ The mayor even says she walked past chickens in the night and never touched one.
 Then on Monday evening the officials look again at new pictures, and say it was not a lion, and not any other big cat.
 Some people say it was a large dog, and others post videos of their house cats, asking if this is the lioness.
 One blurry clip emptied a forest and sent commandos into the trees.
-So what was out there, a lion, a dog, or one very confident cat? Tell me in the comments.
+So what was out there, a lion, a dog, or one very confident cat? Let me know in the comments.
 <!-- /narration -->

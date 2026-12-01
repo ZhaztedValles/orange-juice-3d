@@ -35,7 +35,7 @@ export const T_MAYOR = 37.25, T_CHICKENS = 38.89, T_NIGHT = 39.38, T_NEVER2 = 39
 export const T_THEN = 40.91, T_OFFICIALS = 42.1, T_LOOK = 42.55, T_PICTURES = 43.23, T_NOT = 44.52, T_LION2 = 44.8, T_BIGCAT = 45.98;
 export const T_SOME = 46.96, T_DOG = 48.51, T_OTHERS = 49.3, T_VIDEOS = 49.98, T_CATS = 50.9, T_ASKING = 51.56, T_LIONESS2 = 52.6;
 export const T_ONE = 54.05, T_BLURRY = 54.27, T_EMPTIED = 54.88, T_COMMANDOS2 = 56.15, T_TREES = 56.92;
-export const T_SO = 57.84, T_LION3 = 59.11, T_DOG2 = 59.91, T_CONFIDENT = 61.08, T_CAT = 61.58, T_TELL = 62.24, T_COMMENTS = 62.8;
+export const T_SO = 57.84, T_LION3 = 59.11, T_DOG2 = 59.91, T_CONFIDENT = 61.1, T_CAT = 61.63, T_TELL = 62.29, T_COMMENTS = 62.9;
 
 // ---------------- shots ----------------
 export type Light = "day" | "golden";
