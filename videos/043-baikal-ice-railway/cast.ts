@@ -297,7 +297,7 @@ const scene = (id: number, t: number, cam: CamInfo, out: Stage) => {
       card(out, "cart", 260, 260, drawCart, tx - r.x * d, cy, tz - r.z * d, 0.85, 0.85);
     }
     if (torn(t)) {
-      const v = q((t - T_TEARS) * 6, 1) % 8;
+      const v = q(Math.max(0, t - T_TEARS) * 3, 10); // drifts a little every frame (a 5-frame step popped in QA)
       card(out, `shreds${v}`, 400, 200, (pn) => drawShreds(pn, v), tx, top - 0.05, tz, 3.2, 1.6);
       const fall = Math.min(1, (t - T_TEARS) / 0.35);
       if (fall < 1) card(out, "cart", 260, 260, drawCart, tx, top - 0.2 - fall * 0.9, tz, 0.85, 0.85);
