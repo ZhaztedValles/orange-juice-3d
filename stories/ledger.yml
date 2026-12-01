@@ -544,3 +544,17 @@
   date: "2026-12-01"
   kind: "true"
   category: aviation
+- id: 042-istanbul-phantom-lioness
+  claim: "After a lioness was reported on security camera footage in Istanbul's northern Sariyer district on the twenty-second of November 2026, police, gendarmerie, vets and army commandos with thermal drones, bait and camera traps hunted her for about a day and sealed off the fifty-four square kilometre Belgrade Forest, until the governor's office said new images showed the animal was not a lion or any other big cat."
+  topics: [istanbul-lioness, phantom-lion, sariyer, belgrade-forest]
+  sources:
+    - https://www.aljazeera.com/news/2026/11/23/turkish-police-hunting-for-lioness-stalking-istanbul
+    - https://www.nbcnews.com/world/europe/turkish-officials-backtrack-24-hour-hunt-istanbul-lioness-saying-never-rcna611043
+    - https://www.cbsnews.com/news/istanbul-lioness-never-existed-turkish-officials-say-after-24-hour-search-for-her/
+  scores: {strange: 5, obscurity: 3, people: 4, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: 042-istanbul-phantom-lioness
+  date: "2026-12-01"
+  kind: "news"
+  category: animals
