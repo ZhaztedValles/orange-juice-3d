@@ -585,3 +585,17 @@
   date: "2026-12-02"
   kind: "legend"
   category: sacred-tree
+- id: 045-montreal-ice-palace-siege
+  claim: "In the winter carnivals of 1880s Montreal, the stonecutter-turned-architect Alexander Cowper Hutchison built a castle in Dominion Square out of blocks of St Lawrence river ice, nearly twelve thousand of them in 1885 lit by electric arc lamps, and on the carnival's last evening the snowshoe clubs stormed it with fireworks; when smallpox cancelled Montreal's 1886 carnival, Saint Paul, Minnesota hired Hutchison to build its first ice palace instead."
+  topics: [ice-palace, snowshoe, winter-carnival, montreal]
+  sources:
+    - https://ville.montreal.qc.ca/memoiresdesmontrealais/hutchison-quand-le-tailleur-de-pierre-devient-tailleur-de-glace?page=1
+    - https://qahn.org/node/439315
+    - https://collections.musee-mccord-stewart.ca/en/objects/101470/assaut-du-palais-de-glace-1885
+  scores: {strange: 4, obscurity: 4, people: 4, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: 045-montreal-ice-palace-siege
+  date: "2026-12-02"
+  kind: "true"
+  category: festival

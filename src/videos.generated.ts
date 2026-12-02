@@ -89,6 +89,8 @@ import V043, { FRAMES as F043 } from "../videos/043-baikal-ice-railway/Video";
 import W043 from "../videos/043-baikal-ice-railway/words.json";
 import V044, { FRAMES as F044 } from "../videos/044-glastonbury-christmas-thorn/Video";
 import W044 from "../videos/044-glastonbury-christmas-thorn/words.json";
+import V045, { FRAMES as F045 } from "../videos/045-montreal-ice-palace-siege/Video";
+import W045 from "../videos/045-montreal-ice-palace-siege/words.json";
 
 export type VideoEntry = { id: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -137,6 +139,7 @@ export const VIDEOS: VideoEntry[] = [
   { id: "042-istanbul-phantom-lioness", Component: V042, frames: F042, words: W042 as Word[] },
   { id: "043-baikal-ice-railway", Component: V043, frames: F043, words: W043 as Word[] },
   { id: "044-glastonbury-christmas-thorn", Component: V044, frames: F044, words: W044 as Word[] },
+  { id: "045-montreal-ice-palace-siege", Component: V045, frames: F045, words: W045 as Word[] },
 ];
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";
