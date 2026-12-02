@@ -1,0 +1,314 @@
+{
+ "music": [
+  {
+   "from": 0,
+   "to": 7.4,
+   "mood": "hook"
+  },
+  {
+   "from": 7.4,
+   "to": 17.3,
+   "mood": "playful"
+  },
+  {
+   "from": 17.3,
+   "to": 24.9,
+   "mood": "march"
+  },
+  {
+   "from": 24.9,
+   "to": 31.2,
+   "mood": "warm"
+  },
+  {
+   "from": 31.2,
+   "to": 39.5,
+   "mood": "tension"
+  },
+  {
+   "from": 39.5,
+   "to": 47.3,
+   "mood": "mystery"
+  },
+  {
+   "from": 47.3,
+   "to": 50.5,
+   "mood": "playful"
+  },
+  {
+   "from": 50.5,
+   "to": 54.8,
+   "mood": "sad"
+  },
+  {
+   "from": 54.8,
+   "to": 59.2,
+   "mood": "warm"
+  },
+  {
+   "from": 59.2,
+   "to": 62.4,
+   "mood": "march"
+  },
+  {
+   "from": 62.4,
+   "to": 67.3333,
+   "mood": "warm"
+  }
+ ],
+ "key": "D",
+ "bpm": 112,
+ "sfx": [
+  {
+   "t": 0,
+   "kind": "breeze",
+   "dur": 7.0,
+   "gain_db": -16
+  },
+  {
+   "t": 1.15,
+   "kind": "whoosh",
+   "dur": 0.5,
+   "gain_db": -12,
+   "pan": -0.3
+  },
+  {
+   "t": 4.55,
+   "kind": "whoosh",
+   "dur": 0.5,
+   "gain_db": -8
+  },
+  {
+   "t": 4.69,
+   "kind": "push_thump",
+   "gain_db": -6
+  },
+  {
+   "t": 5.0,
+   "kind": "applause",
+   "dur": 2.2,
+   "gain_db": -14
+  },
+  {
+   "t": 8.6,
+   "kind": "clink",
+   "dur": 0.4,
+   "gain_db": -12
+  },
+  {
+   "t": 10.88,
+   "kind": "whoa",
+   "dur": 1.0,
+   "gain_db": -10
+  },
+  {
+   "t": 14.46,
+   "kind": "hammer_hit",
+   "gain_db": -4
+  },
+  {
+   "t": 16.0,
+   "kind": "whoosh",
+   "dur": 0.4,
+   "gain_db": -12
+  },
+  {
+   "t": 19.2,
+   "kind": "creak",
+   "dur": 1.6,
+   "gain_db": -12
+  },
+  {
+   "t": 19.9,
+   "kind": "water_bed",
+   "dur": 2.6,
+   "gain_db": -16
+  },
+  {
+   "t": 21.98,
+   "kind": "oof",
+   "gain_db": -8
+  },
+  {
+   "t": 22.6,
+   "kind": "creak",
+   "dur": 1.0,
+   "gain_db": -14
+  },
+  {
+   "t": 22.8,
+   "kind": "stroll_step",
+   "gain_db": -12
+  },
+  {
+   "t": 23.3,
+   "kind": "stroll_step",
+   "gain_db": -12
+  },
+  {
+   "t": 24.9,
+   "kind": "breeze",
+   "dur": 6.0,
+   "gain_db": -18
+  },
+  {
+   "t": 25.9,
+   "kind": "whoa",
+   "dur": 1.2,
+   "gain_db": -12
+  },
+  {
+   "t": 29.93,
+   "kind": "clink",
+   "dur": 0.3,
+   "gain_db": -12
+  },
+  {
+   "t": 31.8,
+   "kind": "boot",
+   "gain_db": -12
+  },
+  {
+   "t": 32.3,
+   "kind": "boot",
+   "gain_db": -12
+  },
+  {
+   "t": 32.8,
+   "kind": "boot",
+   "gain_db": -12
+  },
+  {
+   "t": 33.3,
+   "kind": "boot",
+   "gain_db": -12
+  },
+  {
+   "t": 33.8,
+   "kind": "boot",
+   "gain_db": -12
+  },
+  {
+   "t": 34.9,
+   "kind": "whoosh",
+   "dur": 0.6,
+   "gain_db": -6,
+   "pan": -0.2
+  },
+  {
+   "t": 35.6,
+   "kind": "push_thump",
+   "gain_db": -6
+  },
+  {
+   "t": 37.06,
+   "kind": "whoosh",
+   "dur": 0.6,
+   "gain_db": -6,
+   "pan": 0.2
+  },
+  {
+   "t": 37.8,
+   "kind": "push_thump",
+   "gain_db": -6
+  },
+  {
+   "t": 38.0,
+   "kind": "applause",
+   "dur": 1.5,
+   "gain_db": -14
+  },
+  {
+   "t": 38.58,
+   "kind": "clink",
+   "dur": 0.6,
+   "gain_db": -10
+  },
+  {
+   "t": 41.08,
+   "kind": "clink",
+   "dur": 0.4,
+   "gain_db": -12
+  },
+  {
+   "t": 43.1,
+   "kind": "whoosh",
+   "dur": 0.4,
+   "gain_db": -12
+  },
+  {
+   "t": 46.5,
+   "kind": "clink",
+   "dur": 0.6,
+   "gain_db": -10
+  },
+  {
+   "t": 47.6,
+   "kind": "applause",
+   "dur": 2.6,
+   "gain_db": -8
+  },
+  {
+   "t": 48.0,
+   "kind": "push_thump",
+   "gain_db": -8
+  },
+  {
+   "t": 50.6,
+   "kind": "breeze",
+   "dur": 4.0,
+   "gain_db": -14
+  },
+  {
+   "t": 53.86,
+   "kind": "bolt_snap",
+   "gain_db": -8
+  },
+  {
+   "t": 57.98,
+   "kind": "whoa",
+   "dur": 1.0,
+   "gain_db": -12
+  },
+  {
+   "t": 58.1,
+   "kind": "applause",
+   "dur": 1.0,
+   "gain_db": -14
+  },
+  {
+   "t": 60.8,
+   "kind": "whoosh",
+   "dur": 0.4,
+   "gain_db": -8
+  },
+  {
+   "t": 60.92,
+   "kind": "push_thump",
+   "gain_db": -6
+  },
+  {
+   "t": 61.0,
+   "kind": "applause",
+   "dur": 1.4,
+   "gain_db": -12
+  },
+  {
+   "t": 63.4,
+   "kind": "whoosh",
+   "dur": 0.4,
+   "gain_db": -8
+  },
+  {
+   "t": 63.53,
+   "kind": "push_thump",
+   "gain_db": -6
+  },
+  {
+   "t": 63.6,
+   "kind": "applause",
+   "dur": 3.5,
+   "gain_db": -10
+  }
+ ]
+}
