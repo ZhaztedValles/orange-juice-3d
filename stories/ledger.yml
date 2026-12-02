@@ -599,3 +599,14 @@
   date: "2026-12-02"
   kind: "true"
   category: festival
+- id: 046-harbour-bell-low-tide
+  claim: "An invented puzzle: on a fishing village's lantern night the brass harbour bell vanishes from the quay, and the fisherman who says he spent that hour rowing out to his lobster pots gives himself away, because the tide was out and every boat sat on the mud."
+  topics: [harbour-bell, low-tide, lantern-night, fishing-village]
+  sources: []
+  scores: {strange: 4, obscurity: 4, people: 5, visual: 5, provable: 5}
+  status: coded
+  reason: ""
+  video: 046-harbour-bell-low-tide
+  date: "2026-12-03"
+  kind: "puzzle"
+  category: harbour
