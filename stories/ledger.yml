@@ -624,3 +624,17 @@
   date: "2026-12-03"
   kind: "true"
   category: engineering
+- id: 048-nadar-catacomb-light
+  claim: "Around 1861 the Paris photographer Felix Nadar took some of the first photographs ever made underground, in the catacombs under Paris, lit by electric light from banks of Bunsen batteries he sometimes left in the street with wires run down below, and because each exposure could last as long as eighteen minutes he posed mannequins dressed as workmen instead of living people."
+  topics: [nadar, catacombs, electric-light, photography]
+  sources:
+    - https://publicdomainreview.org/essay/photographing-the-dark-nadars-descent-into-the-paris-catacombs/
+    - https://expositions.bnf.fr/les-nadar/en/innovation/underground-paris.html
+    - https://www.getty.edu/news/macabre-minute-nadar-catacombs-photos
+  scores: {strange: 4, obscurity: 4, people: 4, visual: 4, provable: 4}
+  status: coded
+  reason: ""
+  video: 048-nadar-catacomb-light
+  date: "2026-12-03"
+  kind: "how-it-works"
+  category: photography
