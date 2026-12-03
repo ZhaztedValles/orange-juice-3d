@@ -97,6 +97,8 @@ import V047, { FRAMES as F047 } from "../videos/047-thames-tunnel-banquet/Video"
 import W047 from "../videos/047-thames-tunnel-banquet/words.json";
 import V048, { FRAMES as F048 } from "../videos/048-nadar-catacomb-light/Video";
 import W048 from "../videos/048-nadar-catacomb-light/words.json";
+import V049, { FRAMES as F049 } from "../videos/049-flood-rock-blast/Video";
+import W049 from "../videos/049-flood-rock-blast/words.json";
 
 export type VideoEntry = { id: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -149,6 +151,7 @@ export const VIDEOS: VideoEntry[] = [
   { id: "046-harbour-bell-low-tide", Component: V046, frames: F046, words: W046 as Word[] },
   { id: "047-thames-tunnel-banquet", Component: V047, frames: F047, words: W047 as Word[] },
   { id: "048-nadar-catacomb-light", Component: V048, frames: F048, words: W048 as Word[] },
+  { id: "049-flood-rock-blast", Component: V049, frames: F049, words: W049 as Word[] },
 ];
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";
