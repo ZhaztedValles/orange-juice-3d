@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -26,11 +27,29 @@ def base(tmp_path_factory):
     return d
 
 
+def _link_or_copy(src, dst):
+    if str(src).endswith(".wav"):
+        try:
+            return os.link(src, dst)
+        except OSError:
+            pass
+    return shutil.copy2(src, dst)
+
+
+def clone(src, dst):
+    """copy of the fixture folder; voice.wav files are hard links (a test that rewrites one must use put_voice)"""
+    shutil.copytree(src, dst, copy_function=_link_or_copy)
+    return dst
+
+
+def put_voice(path, seconds):
+    path.unlink()                  # break the hard link first: writing through it would change every test's copy
+    sf.write(path, np.zeros(int(seconds * 24000), np.float32), 24000, subtype="PCM_16")
+
+
 @pytest.fixture
 def v(base, tmp_path):
-    d = tmp_path / "long" / NAME
-    shutil.copytree(base, d)
-    return d
+    return clone(base, tmp_path / "long" / NAME)
 
 
 def probs(v, stage="full"):
@@ -163,19 +182,19 @@ def test_story_fields(v, change, needle):
     assert has(v, "story.yml", needle)
 
 
-def test_total_length_outside_8_to_12_minutes(v, monkeypatch):
+def test_total_length_outside_8_to_12_minutes(v, base, monkeypatch):
     for n in range(1, 7):
-        sf.write(v / f"ch{n}" / "voice.wav", np.zeros(76 * 24000, np.float32), 24000, subtype="PCM_16")
+        put_voice(v / f"ch{n}" / "voice.wav", 76)
     assert has(v, "total length", "outside 8:00-12:00")
     # and the top end
     monkeypatch.setattr(long_check, "TOTAL_MAX", 600)
     shutil.rmtree(v)
-    shutil.copytree(L001, v)
+    clone(base, v)
     assert has(v, "total length", "outside 8:00-12:00")
 
 
 def test_chapter_voice_length_range(v):
-    sf.write(v / "ch2" / "voice.wav", np.zeros(60 * 24000, np.float32), 24000, subtype="PCM_16")
+    put_voice(v / "ch2" / "voice.wav", 60)
     assert has(v, "ch2/voice.wav", "75-112")
 
 
@@ -403,3 +422,172 @@ def test_narration_comment_is_not_spoken(tmp_path):
 def test_marked_chapter_keeps_words_in_sync(v):
     people_setup(v, ["Napoleon Bonaparte"])
     assert not has(v, "words.json")
+
+
+# ---------------------------------------------------------------- fix round 1
+
+MARK = "<!-- src 1,2 -->"
+OLD = "Napoleon Bonaparte,"      # two words of NAME_LINE (11 words); replaced by two other words
+
+
+def set_line(v, replacement, mark=False, ch=1):
+    """replace `Napoleon Bonaparte,` in NAME_LINE of chapter `ch` by `replacement` (2 words, words.json follows), then
+    optionally end the line with a source mark"""
+    d = v / f"ch{ch}"
+    text = script_md.narration(d / "SCRIPT.md")
+    idx = len(text.split(NAME_LINE)[0].split()) + 3
+    words = json.loads((d / "words.json").read_text(encoding="utf-8"))
+    new = replacement.split()
+    assert len(new) == 2
+    for j, w in enumerate(new):
+        words[idx + j]["w"] = w
+    (d / "words.json").write_text(json.dumps(words), encoding="utf-8")
+    line = NAME_LINE.replace(OLD, replacement)
+    edit(d / "SCRIPT.md", lambda t: t.replace(NAME_LINE, line + (" " + MARK if mark else "")))
+    return line
+
+
+def person_fails(v, entry, replacement):
+    """the person is unmarked in the replaced line: reported; with a mark on the line: clean"""
+    set_yaml(v / "meta.yml", living_people=[entry])
+    line = set_line(v, replacement)
+    name = entry if isinstance(entry, str) else entry["name"]
+    assert has(v, "ch1/SCRIPT.md", f"names {name!r}", "source mark"), replacement
+    edit(v / "ch1" / "SCRIPT.md", lambda t: t.replace(line, line + " " + MARK))
+    assert probs(v) == [], probs(v)
+
+
+@pytest.mark.parametrize("replacement", ["Musk's rockets,", "Musk, rockets", "musk rockets,", "MUSK rockets,", "Musk's, rockets"])
+def test_name_forms_are_matched(v, replacement):
+    person_fails(v, "Elon Musk", replacement)
+
+
+def test_zero_width_space_in_a_name_fails(v):
+    set_yaml(v / "meta.yml", living_people=["Elon Musk"])
+    set_line(v, "Mu\u200bsk rockets,")
+    assert has(v, "ch1/SCRIPT.md: narration line", "contains an invisible character")
+
+
+def test_invisible_character_fails_without_living_people(v):
+    set_line(v, "Plain\ufeff words,")
+    assert has(v, "contains an invisible character")
+
+
+@pytest.mark.parametrize("name,replacement", [
+    ("Conan O'Brien", "O\u2019Brien said,"), ("Conan O\u2019Brien", "O'Brien said,"), ("Conan O\u2018Brien", "o'brien said,"),
+    ("Jos\u00e9 Ramos", "Jose said,"), ("Jose Ramos", "Ram\u00f3s said,"),
+])
+def test_curly_apostrophe_and_accents(v, name, replacement):
+    person_fails(v, name, replacement)
+
+
+@pytest.mark.parametrize("replacement", ["Kennedy said,", "kennedy said,", "Robert said,", "Kennedy's said,"])
+def test_suffix_is_dropped_before_taking_the_surname(v, replacement):
+    person_fails(v, "Robert F. Kennedy Jr.", replacement)
+
+
+@pytest.mark.parametrize("replacement", ["Cortez said,", "Ocasio said,", "Alexandria said,", "Ocasio-Cortez said,", "OCASIO-CORTEZ said,"])
+def test_compound_names(v, replacement):
+    person_fails(v, "Alexandria Ocasio-Cortez", replacement)
+
+
+def test_short_words_of_a_name_alone_do_not_match(v):
+    set_yaml(v / "meta.yml", living_people=["Ed Li Wong"])      # last word Wong matches, Ed and Li (under 4 letters) do not
+    set_line(v, "Ed Li,")
+    assert probs(v) == []
+
+
+@pytest.mark.parametrize("alias,replacement", [("Bobby", "Bobby said,"), ("DJT", "DJT said,"), ("the Donald", "Donald said,")])
+def test_alias_form(v, alias, replacement):
+    name = "Robert Kennedy" if alias == "Bobby" else "Donald Trump"
+    person_fails(v, {"name": name, "aliases": [alias]}, replacement)
+
+
+def test_living_people_entry_shapes(v):
+    set_yaml(v / "meta.yml", living_people=[{"name": "Qwerty Zxcvb", "aliases": ["Qz"]}, "Plugh Xyzzy"])
+    assert probs(v) == []
+    for bad in ([{"nme": "x"}], [{"name": "x", "aliases": "y"}], [{"name": "x", "aliases": [""]}], [42], [{"name": "x", "extra": 1}],
+                ["Mu\u200bsk"]):
+        set_yaml(v / "meta.yml", living_people=bad)
+        assert has(v, "meta.yml", "living_people"), bad
+
+
+@pytest.mark.parametrize("url", [
+    "https://evil.example\\@en.wikipedia.org/x",
+    "https://evil.example/\\@en.wikipedia.org/x",
+    "https://reuters.com@evil.example/x",
+    "https://user:pw@reuters.com/x",
+    "https://@reuters.com/x",
+    "https://reuters.com/a b",
+    "https://reuters.com/a\tb",
+    "https://reuters.com/a\x00b",
+])
+def test_bad_urls_are_rejected_everywhere(v, url):
+    import video_check
+    assert video_check._url_ok(url) is False
+    assert long_check.host_allowed(url, long_check.load_allowlist()) is False
+    edit(v / "SCRIPT.md", lambda t: t.replace("2. https://en.wikipedia.org/wiki/Napoleon\n", f"2. {url}\n"))
+    assert has(v, "SCRIPT.md", "http(s) URL") or has(v, "SCRIPT.md", "is not `N. <url>`")
+    set_yaml(v / "meta.yml", sources=["https://a.example/x", url])
+    assert has(v, "meta.yml", "sources")
+
+
+def test_url_with_at_sign_in_the_path_is_fine():
+    import video_check
+    assert video_check._url_ok("https://en.wikipedia.org/wiki/Foo@bar")
+    assert long_check.host_allowed("https://en.wikipedia.org/wiki/Foo@bar", long_check.load_allowlist())
+
+
+# a living person named outside the narration needs a correctly marked narration line
+
+def person_in(v, where):
+    set_yaml(v / "meta.yml", living_people=["Elon Musk"])
+    if where == "chapter title":
+        story = yaml.safe_load((v / "story.yml").read_text(encoding="utf-8"))
+        story["chapters"][1]["title"] = "Musk Takes Over"
+        (v / "story.yml").write_text(yaml.safe_dump(story, sort_keys=False), encoding="utf-8")
+        (v / "ch2" / "chapter.json").write_text(json.dumps({"n": 2, "title": "Musk Takes Over"}), encoding="utf-8")
+    elif where == "chapter.json":
+        (v / "ch2" / "chapter.json").write_text(json.dumps({"n": 2, "title": "Elon Musk"}), encoding="utf-8")
+    elif where == "thumbnail":
+        set_yaml(v / "story.yml", thumbnail={"chapter": 1, "frame": 470, "lines": ["MUSK RISES"]})
+    elif where == "meta title":
+        set_yaml(v / "meta.yml", title="How Musk Did It")
+    elif where == "meta description":
+        set_yaml(v / "meta.yml", description="The story of Elon Musk.")
+
+
+@pytest.mark.parametrize("where", ["chapter title", "thumbnail", "meta title", "meta description"])
+def test_living_name_outside_narration_needs_a_marked_line(v, where):
+    person_in(v, where)
+    assert has(v, "names 'Elon Musk'", "no narration line naming them carries a valid source mark"), probs(v)
+    set_line(v, "Musk's rockets,", mark=True)
+    assert not has(v, "no narration line naming them"), probs(v)
+    if where != "chapter title":
+        assert probs(v) == [], probs(v)
+
+
+def test_chapter_title_named_person_with_marked_line_is_ok(v):
+    person_in(v, "chapter title")
+    set_line(v, "Musk's rockets,", mark=True)
+    assert probs(v) == []
+
+
+def test_chapter_json_title_alone_is_a_mismatch_and_a_mention(v):
+    person_in(v, "chapter.json")
+    assert has(v, "ch2/chapter.json", "does not match story.yml")
+    assert has(v, "ch2/chapter.json title names 'Elon Musk'")
+
+
+def test_name_outside_narration_with_only_an_invalid_mark_still_fails(v):
+    person_in(v, "meta title")
+    set_line(v, "Musk's rockets,")                 # a mention without a mark: reported, and it does not back the title
+    ps = probs(v)
+    assert any("narration line" in p and "source mark" in p for p in ps)
+    assert any(p.startswith("meta.yml title names") for p in ps)
+
+
+def test_urls_in_description_are_not_name_mentions(v):
+    set_yaml(v / "meta.yml", living_people=["Elon Musk"],
+             description="A story.\n\nSources:\nhttps://en.wikipedia.org/wiki/Elon-Musk\nhttps://www.britannica.com/biography/Elon-Musk")
+    assert probs(v) == []

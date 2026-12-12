@@ -120,13 +120,20 @@ extensions and size limits of a Short apply, plus 120 MB for the whole folder).
 - Narration comments: `<!-- ... -->` inside the narration markers is never spoken (`tools/script_md.py` removes it
   before the digit, word and voice checks).
 
-**Living people.** Every name in `meta.yml` `living_people` is checked in every chapter's narration, case-insensitively
-and as a whole word, both the full name and its last word (a one-word name: that word). Each narration line (one physical
+**Living people.** `living_people` entries are a name, or `{name: <string>, aliases: [<string>, ...]}`. Narration and names
+are compared after NFKC, folding `’` / `‘` to `'`, dropping accents and lower-casing, as whole words. For the name and
+each alias the checker matches the full phrase, the last word (after dropping a trailing Jr / Sr / II / III / IV / V; the
+one word of a single-word name) and every word, or part of a hyphenated / apostrophe word, of 4 or more letters
+(`Alexandria Ocasio-Cortez` matches Alexandria, Ocasio, Cortez and Ocasio-Cortez). Each narration line (one physical
 line of the `SCRIPT.md` narration block, so keep a sentence on one line) that contains one must end with a source mark
 `<!-- src a,b -->`: at least 2 different numbers, each an entry of the `## Sources` list whose host is on
 `tools/sources_allowlist.yml` and which are 2 different pages. Allowlist entries match the registrable domain and any
 subdomain (`wikipedia.org` matches `en.wikipedia.org`); entries starting with `.` (`.gov`, `.gov.uk`, `.gov.ph`) are
-suffix matches on the host. A multi-line or unterminated comment in a narration line is a problem.
+suffix matches on the host. A multi-line or unterminated comment in a narration line is a problem, and so is any
+narration line with an invisible Unicode format character (zero-width space, BOM, ...), in every long video. A listed
+person named in a chapter title (`story.yml`, `chapter.json`), a thumbnail line or the `meta.yml` title / description
+(URLs ignored) needs at least one correctly marked narration line naming them. Source URLs (`SCRIPT.md`, `meta.yml`)
+may not contain whitespace, control characters, a backslash or userinfo (`user@host`); `video_check` applies the same rule.
 
 **Engine and rendering.** `npm run gen` registers every chapter as the composition `ojl-<NNN-slug>-ch<N>`, 1920x1080 at
 30 fps, wrapped in `WithLongOverlay`: phrase subtitles (1-2 lines, Poppins, bottom of frame; never one word) from

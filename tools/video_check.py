@@ -117,10 +117,10 @@ def _int(x):
 
 
 def _url_ok(u):
-    if not isinstance(u, str) or re.search(r"\s", u):
+    if not isinstance(u, str) or re.search(r"[\s\x00-\x1f\x7f\\]", u):    # a backslash is a slash to browsers, not to urlparse
         return False
     p = urlparse(u)
-    return p.scheme in ("http", "https") and bool(p.netloc)
+    return p.scheme in ("http", "https") and bool(p.netloc) and "@" not in p.netloc   # no userinfo: `https://evil.com@good.org/`
 
 
 def _url_key(u):

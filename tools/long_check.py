@@ -10,6 +10,7 @@ import math
 import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -38,6 +39,7 @@ TOP_FILES = ("story.yml", "SCRIPT.md", "meta.yml")
 CH_RE = re.compile(r"ch([1-9]\d?)")
 MARK_RE = re.compile(r"<!--\s*src\s+(\d+(?:\s*,\s*\d+)*)\s*-->\s*$")
 SOURCE_LINE_RE = re.compile(r"(\d+)\.\s+(\S+)\s*")
+URL_RE = re.compile(r"https?://\S+")
 TIMESTAMP_RE = re.compile(r"(?<![\w:])\d{1,2}:\d{2}(?::\d{2})?(?![\w:])")
 
 
@@ -224,29 +226,97 @@ def _check_meta(meta):
         if m:
             out.append(f"meta.yml: description contains a timestamp ({m.group(0)!r}); the chapter timestamps are added at assembly")
     lp = meta.get("living_people")
-    if not isinstance(lp, list) or not all(isinstance(x, str) and x.strip() for x in lp):
-        out.append("meta.yml: living_people must be a list of names (empty when none)")
+    if not isinstance(lp, list) or not all(_person_ok(x) for x in lp):
+        out.append("meta.yml: living_people must be a list of names, each a string or {name: string, aliases: [strings]} "
+                   "(empty list when none; no invisible characters)")
     return out
 
 
+def _person_ok(x):
+    if isinstance(x, str):
+        return bool(x.strip()) and not _has_invisible(x)
+    if isinstance(x, dict) and set(x) <= {"name", "aliases"}:
+        al = x.get("aliases", [])
+        return _person_ok(x.get("name")) and isinstance(al, list) and all(isinstance(a, str) and _person_ok(a) for a in al)
+    return False
+
+
 def living_people(meta):
+    """[(canonical name, [name and aliases])] from meta.yml (invalid entries are reported by _check_meta and skipped)"""
     lp = meta.get("living_people") if isinstance(meta, dict) else None
-    return [x.strip() for x in lp if isinstance(x, str) and x.strip()] if isinstance(lp, list) else []
+    out = []
+    for x in lp if isinstance(lp, list) else []:
+        if _person_ok(x):
+            name = (x if isinstance(x, str) else x["name"]).strip()
+            aliases = [] if isinstance(x, str) else [a.strip() for a in x.get("aliases", [])]
+            out.append((name, [name] + aliases))
+    return out
 
 
 # ---------------------------------------------------------------- living people
 
-def _name_regexes(name):
-    """case-insensitive whole-word patterns for the full name and its last word (the one word of a single-word name)"""
-    words = name.split()
-    pats = {r"\s+".join(re.escape(w) for w in words), re.escape(words[-1])}
-    return [re.compile(r"(?<!\w)" + p + r"(?!\w)", re.I) for p in sorted(pats)]
+SUFFIXES = frozenset(("jr", "sr", "ii", "iii", "iv", "v"))
+QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'", "\u2032": "'"})
+
+
+def _has_invisible(text):
+    """a Unicode format character (category Cf): zero-width space / joiner, bidi controls, BOM, soft hyphen"""
+    return any(unicodedata.category(c) == "Cf" for c in text)
+
+
+def fold(text):
+    """NFKC, curly apostrophes to ', accents dropped, lower-case: the form names and narration are compared in"""
+    t = unicodedata.normalize("NFKC", text).translate(QUOTES)
+    t = "".join(c for c in unicodedata.normalize("NFKD", t) if unicodedata.category(c) != "Mn")
+    return t.lower()
+
+
+def _name_regexes(names):
+    """whole-word patterns (on folded text) for a person: for the name and each alias its full phrase, its last word
+    without a Jr / Sr / II ... suffix (the one word of a single-word name), and every word (and every part of a
+    hyphenated or apostrophe word) of 4 or more letters: surname-first and compound names are covered too"""
+    pats = set()
+    for name in names:
+        words = fold(name).split()
+        if not words:
+            continue
+        pats.add(r"\s+".join(re.escape(w) for w in words))
+        core = list(words)
+        while len(core) > 1 and core[-1].strip(".,") in SUFFIXES:
+            core.pop()
+        pats.add(r"\s+".join(re.escape(w) for w in core))
+        pats.add(re.escape(core[-1].strip(".,")))
+        for w in core:
+            for part in [w.strip(".,")] + re.split(r"[-']", w):
+                if sum(c.isalpha() for c in part) >= 4:
+                    pats.add(re.escape(part.strip(".,'-")))
+    return [re.compile(r"(?<!\w)" + p + r"(?!\w)") for p in sorted(pats) if p]
+
+
+def _mentions(rxs, text):
+    t = fold(text)
+    return any(rx.search(t) for rx in rxs)
+
+
+def _check_invisible(chapters):
+    out = []
+    for n, d in sorted(chapters.items()):
+        try:
+            raw = raw_narration(d / "SCRIPT.md")
+        except (OSError, ValueError):
+            continue
+        for i, line in enumerate(raw.splitlines(), 1):
+            if _has_invisible(line):
+                out.append(f"ch{n}/SCRIPT.md: narration line {i} contains an invisible character")
+    return out
 
 
 def _check_people(chapters, people, sources, allow):
-    """chapters: {n: ch dir}; every narration line naming a living person must end with `<!-- src a,b -->`"""
+    """chapters: {n: ch dir}; every narration line naming a living person must end with `<!-- src a,b -->`.
+    Returns (problems, {name: number of correctly marked lines naming them})"""
     out = []
-    pats = [(name, _name_regexes(name)) for name in people]
+    pats = [(name, _name_regexes(names)) for name, names in people]
+    good = {name: 0 for name, _ in people}
     for n, d in sorted(chapters.items()):
         try:
             raw = raw_narration(d / "SCRIPT.md")
@@ -261,8 +331,22 @@ def _check_people(chapters, people, sources, allow):
                            f"use one `<!-- src a,b -->` at the end of the line")
                 continue
             for name, rxs in pats:
-                if any(rx.search(body) for rx in rxs):
-                    out += _check_mark(f"ch{n}/SCRIPT.md: narration line {i} names {name!r}", m, sources, allow)
+                if _mentions(rxs, body):
+                    ps = _check_mark(f"ch{n}/SCRIPT.md: narration line {i} names {name!r}", m, sources, allow)
+                    out += ps
+                    good[name] += not ps
+    return out, good
+
+
+def _check_other_mentions(people, good, texts):
+    """texts: [(where, text)] outside the narration (titles, thumbnail, description): a living person named there must
+    be backed by at least one correctly marked narration line"""
+    out = []
+    for name, names in people:
+        rxs = _name_regexes(names)
+        for where, text in texts:
+            if isinstance(text, str) and _mentions(rxs, URL_RE.sub(" ", text)) and not good.get(name):
+                out.append(f"{where} names {name!r}, but no narration line naming them carries a valid source mark")
     return out
 
 
@@ -474,10 +558,22 @@ def problems(folder, stage="full"):
     if isinstance(th, dict) and _int(th.get("chapter")) and _int(th.get("frame")) and th["chapter"] in fr and th["frame"] >= fr[th["chapter"]]:
         out.append(f"story.yml: thumbnail.frame {th['frame']} is past the end of chapter {th['chapter']} ({fr[th['chapter']]} frames)")
 
-    # living people
+    # invisible characters in the narration, then living people (narration marks, then names elsewhere)
+    out += _check_invisible(chdirs)
     people = living_people(meta)
     if people and allow is not None:
-        out += _check_people(chdirs, people, sources, allow)
+        ps, good = _check_people(chdirs, people, sources, allow)
+        out += ps
+        texts = [(f"story.yml chapter {c['n']} title", c.get("title")) for c in chs if isinstance(c, dict)] if isinstance(chs, list) else []
+        if isinstance(th, dict) and isinstance(th.get("lines"), list):
+            texts += [(f"story.yml thumbnail line {i}", x) for i, x in enumerate(th["lines"], 1)]
+        if isinstance(meta, dict):
+            texts += [("meta.yml title", meta.get("title")), ("meta.yml description", meta.get("description"))]
+        for n, d in sorted(chdirs.items()):
+            cj, err = vc._read_json(d / "chapter.json") if (d / "chapter.json").is_file() else (None, None)
+            if isinstance(cj, dict):
+                texts.append((f"ch{n}/chapter.json title", cj.get("title")))
+        out += _check_other_mentions(people, good, texts)
     return out
 
 
