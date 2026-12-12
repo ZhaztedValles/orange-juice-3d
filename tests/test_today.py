@@ -69,6 +69,12 @@ def test_next_id_does_not_reuse_a_ledger_number():
     assert plan(videos=["000-bridge", "003-x"], entries=e)["next_id"] == "008"
 
 
+def test_next_id_ignores_long_video_ids():
+    e = [{"id": "L009-big-long", "status": "coded", "video": "long/009-big-long"}, {"id": "L001-x"}]
+    assert plan(videos=["000-bridge", "003-x"], entries=e)["next_id"] == "004"
+    assert plan(videos=["000-bridge"], entries=e)["next_id"] == "001"
+
+
 def test_counts():
     p = plan(queue=["001-a-story", "002-b-story"], posted={"000-old-one"})
     assert p["queue_count"] == 2 and p["posted_count"] == 1

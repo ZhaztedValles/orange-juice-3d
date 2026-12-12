@@ -308,3 +308,65 @@ def test_a_puzzle_needs_no_sources_or_strangeness_but_others_do():
     assert ledger.problems([{**news, "sources": GOOD["sources"]}], BANNED) == []      # news need not be strange
     crime = {**news, "kind": "true-crime", "sources": GOOD["sources"]}
     assert any("strange" in p for p in ledger.problems([crime], BANNED))
+
+
+LONG = {**GOOD, "id": "L001-napoleon-rise", "claim": "Napoleon rose from a poor Corsican outsider to a self-crowned emperor",
+        "topics": ["napoleon", "corsica", "coronation"], "kind": "rise", "video": "long/001-napoleon-rise"}
+
+
+def test_long_kinds_are_in_rotation_order():
+    assert ledger.LONG_KINDS == ("rise", "mystery", "disaster", "true-crime", "what-if", "heist-or-con", "how-it-works")
+
+
+def test_long_entry_valid():
+    assert ledger.problems([LONG], BANNED) == []
+    for kind in ledger.LONG_KINDS:
+        assert ledger.problems([{**LONG, "kind": kind}], BANNED) == []
+    # the long entry sits beside Shorts in one ledger
+    assert ledger.problems([GOOD, LONG], BANNED) == []
+
+
+def test_long_entry_kind_and_video_are_checked():
+    no_kind = {k: v for k, v in LONG.items() if k != "kind"}
+    assert any("long video's 'kind'" in p for p in ledger.problems([no_kind], BANNED))
+    assert any("long video's 'kind'" in p for p in ledger.problems([{**LONG, "kind": True}], BANNED))
+    assert any("long video's 'kind'" in p for p in ledger.problems([{**LONG, "kind": "legend"}], BANNED))
+    assert any("long/" in p for p in ledger.problems([{**LONG, "video": "001-napoleon-rise"}], BANNED))
+    assert any("long/001-napoleon-rise" in p for p in ledger.problems([{**LONG, "video": "long/002-other"}], BANNED))
+    assert any("people" in p for p in ledger.problems([{**LONG, "scores": {**LONG["scores"], "people": 2}}], BANNED))
+    assert any("id must be" in p for p in ledger.problems([{**LONG, "id": "L1-x"}], BANNED))
+    assert ledger.problems([{**LONG, "status": "dropped", "reason": "x", "video": ""}], BANNED) == []
+
+
+def test_long_only_kind_rejected_for_a_short():
+    for kind in ("rise", "mystery", "disaster", "heist-or-con"):
+        assert any("long videos only" in p for p in ledger.problems([{**GOOD, "kind": kind}], BANNED))
+    for kind in ("true-crime", "what-if", "how-it-works"):    # shared kinds stay valid for a Short
+        assert not any("long videos only" in p for p in ledger.problems([{**GOOD, "kind": kind}], BANNED))
+    assert any("'kind' must be one of" in p for p in ledger.problems([{**GOOD, "kind": "fiction"}], BANNED))
+
+
+def test_long_entry_skips_obscurity():
+    weak = {**LONG["scores"], "strange": 1, "obscurity": 1}
+    assert ledger.problems([{**LONG, "scores": weak}], BANNED) == []
+    assert ledger.problems([{**LONG, "kind": "true-crime", "scores": weak}], BANNED) == []   # even a shared kind
+    short = {**GOOD, "kind": "true-crime", "scores": weak}
+    assert any("strange" in p for p in ledger.problems([short], BANNED))
+
+
+def test_long_claim_repeating_a_short_is_rejected():
+    claim = "Seventy-four soldiers marching in step brought down an iron bridge near Manchester"
+    assert any("same story as" in r for r in ledger.check(claim, ["x"], [GOOD, LONG], BANNED))
+    # and the other way: a Short repeating a long video's story
+    assert any("L001-napoleon-rise" in r for r in ledger.check(
+        "Napoleon rose from a poor Corsican outsider to a self-crowned emperor", [], [GOOD, LONG], BANNED))
+    short = {**GOOD, "id": "002-napoleon-short", "video": "002-napoleon-short", "claim": LONG["claim"],
+             "topics": ["other"]}
+    errs = ledger.change_problems([GOOD, LONG], BANNED, [GOOD, LONG, short], BANNED)
+    assert any("L001-napoleon-rise" in e for e in errs)
+
+
+def test_video_problems_ignores_long_entries():
+    assert ledger.video_problems("001-napoleon-rise", [LONG]) == ["no coded entry in stories/ledger.yml for video "
+                                                                  "'001-napoleon-rise'"]
+    assert ledger.video_problems("001-dancing-bridge", [GOOD, LONG]) == []

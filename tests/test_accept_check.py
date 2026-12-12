@@ -587,6 +587,34 @@ def test_appending_to_the_ledger_is_accepted(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
+LONG_ENTRY = """- id: L001-long-one
+  claim: "A weaver in Porto crossed the Atlantic on a raft of barrels"
+  topics: [porto, raft]
+  sources: [https://example.org/c, https://example.com/d]
+  scores: {strange: 2, obscurity: 1, people: 3, visual: 4, provable: 4}
+  status: coded
+  reason: ""
+  video: long/001-long-one
+  date: "2026-11-10"
+  kind: rise
+"""
+
+
+def test_a_long_ledger_entry_does_not_break_a_shorts_branch(tmp_path):
+    """main already has an L entry (no videos/ folder, long-only kind, low strange/obscurity); a Short is added beside it"""
+    repo, cli = _story_repo(tmp_path, OLD_ENTRY + LONG_ENTRY, OLD_BANNED, OLD_ENTRY + LONG_ENTRY + LEDGER_ENTRY)
+    r = _run(repo, cli)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_a_short_repeating_a_long_entry_is_rejected(tmp_path):
+    repeat = LEDGER_ENTRY.replace("A baker in Lisbon invented a clock",
+                                  "A weaver in Porto crossed the Atlantic on a raft of barrels")
+    repo, cli = _story_repo(tmp_path, OLD_ENTRY + LONG_ENTRY, OLD_BANNED, OLD_ENTRY + LONG_ENTRY + repeat)
+    r = _run(repo, cli)
+    assert r.returncode == 1 and "L001-long-one" in r.stdout, r.stdout + r.stderr
+
+
 def test_editing_or_deleting_an_old_ledger_entry_is_rejected(tmp_path):
     repo, cli = _story_repo(tmp_path / "a", OLD_ENTRY, OLD_BANNED,
                             OLD_ENTRY.replace("painted a whale", "painted a dolphin") + LEDGER_ENTRY)

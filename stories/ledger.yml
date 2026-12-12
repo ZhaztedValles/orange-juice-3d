@@ -652,3 +652,19 @@
   date: "2026-12-04"
   kind: "true"
   category: demolition
+- id: L001-napoleon-rise
+  claim: "Napoleon Bonaparte rose from a poor Corsican outsider mocked at a French military school to a general at 24, First Consul at 30 and, in 1804, an emperor who crowned himself in Notre-Dame."
+  topics: [napoleon, corsica, french-revolution, coronation, toulon, brumaire]
+  sources:
+    - https://www.britannica.com/biography/Napoleon-I
+    - https://en.wikipedia.org/wiki/Napoleon
+    - https://en.wikipedia.org/wiki/Siege_of_Toulon
+    - https://www.britishmuseum.org/collection/object/Y_EA24
+    - https://www.napoleon.org/en/history-of-the-two-empires/close-up/a-close-up-on-the-coronation-of-napoleon-i
+  scores: {strange: 4, obscurity: 1, people: 5, visual: 5, provable: 5}
+  status: coded
+  reason: ""
+  video: long/001-napoleon-rise
+  date: "2026-11-17"
+  kind: rise
+  category: history

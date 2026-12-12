@@ -4,7 +4,9 @@
   python tools/ledger.py validate                          exit 0 (`ok`) or 1 with the problems in stories/*.yml
 
 stories/ledger.yml is a YAML list of entries (every key required except kind and category):
-  id        "<NNN>-<slug>" for a coded story, "idea-<slug>" for an idea that never got a video
+  id        Shorts: "<NNN>-<slug>" for a coded story, "idea-<slug>" for an idea that never got a video.
+            Long videos: "L<NNN>-<slug>" (a separate number series; Shorts and long videos share this one ledger, so
+            no story is ever repeated across them)
   claim     one sentence, the strange true fact
   topics    1-8 lower-case words
   sources   >= 2 distinct http(s) URLs on different registrable domains (en. and de.wikipedia.org are one)
@@ -12,12 +14,17 @@ stories/ledger.yml is a YAML list of entries (every key required except kind and
             obscurity >= 3, people >= 3)
   status    idea | coded | dropped
   reason    non-empty when dropped
-  video     the videos/ folder id when coded, else ""
+  video     the videos/ folder id when coded, else "". A long video (id L<NNN>-<slug>) uses "long/<NNN>-<slug>", its
+            long/ folder, with the same number and slug as the id
   date      YYYY-MM-DD
-  kind      optional: true (the default) | legend | what-if | how-it-works | countdown | news | true-crime | puzzle.
+  kind      Shorts: optional: true (the default) | legend | what-if | how-it-works | countdown | news | true-crime | puzzle.
             legend, what-if, how-it-works and puzzle titles must say so (tools/writer_check.py). A puzzle is invented
             and may have no sources (sources: []); every other kind needs 2. The strange/obscurity minimums apply to
-            true, how-it-works, countdown and true-crime only
+            true, how-it-works, countdown and true-crime only. The long-only kinds (LONG_KINDS: rise, mystery, disaster,
+            heist-or-con) are an error on a Short.
+            Long videos: REQUIRED, one of LONG_KINDS (rise | mystery | disaster | true-crime | what-if | heist-or-con |
+            how-it-works), in that rotation order. Long entries need 2 sources, and people >= 3 when coded; the
+            strange/obscurity minimums do not apply to them
   category  optional: one lower-case word or hyphenated phrase (history, science, survival, heist, mystery, nature,
             disaster, invention, sport, law, legend, what-if, ...), used to rotate topics
 The posted/held state is NOT here: it is read from state/, so the ledger never needs syncing.
@@ -45,12 +52,17 @@ MIN_OBSCURITY = 3      # owner 2026-11-16: trending stories are allowed, so a st
 MIN_PEOPLE = 3
 SHARED_TOPICS = 3          # two stories sharing this many topics are the same story
 ID_RE = re.compile(r"(?:\d{3}|idea)-[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
+LONG_ID_RE = re.compile(r"L(\d{3})-([a-z0-9]+(?:-[a-z0-9]+)*)", re.ASCII)
 VIDEO_RE = re.compile(r"\d{3}-[a-z0-9-]{3,50}", re.ASCII)
+LONG_VIDEO_RE = re.compile(r"long/(\d{3}-[a-z0-9-]{3,50})", re.ASCII)
 TOPIC_RE = re.compile(r"[a-z0-9]+(?:[ -][a-z0-9]+)*", re.ASCII)
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 KEYS = ("id", "claim", "topics", "sources", "scores", "status", "reason", "video", "date")
 OPTIONAL_KEYS = ("kind", "category")
 KINDS = ("true", "legend", "what-if", "how-it-works", "countdown", "news", "true-crime", "puzzle")
+# the kinds of a long video, in rotation order; rise, mystery, disaster and heist-or-con exist for long videos only
+LONG_KINDS = ("rise", "mystery", "disaster", "true-crime", "what-if", "heist-or-con", "how-it-works")
+LONG_ONLY_KINDS = tuple(k for k in LONG_KINDS if k not in KINDS)
 UNSOURCED_KINDS = ("puzzle",)   # an invented puzzle has nothing to cite; every other kind needs 2 sources
 # the strange / obscurity minimums apply to these kinds only (news is current, a legend famous, a puzzle invented)
 SCORED_KINDS = ("true", "how-it-works", "countdown", "true-crime")
@@ -191,18 +203,31 @@ def _int(x):
     return isinstance(x, int) and not isinstance(x, bool)
 
 
+def is_long(e):
+    """True for a long-video ledger entry: its id is 'L<NNN>-<slug>'"""
+    return isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"].startswith("L")
+
+
 def _entry_problems(e):
     if not isinstance(e, dict):
         return ["ledger entry must be a mapping"]
     label = f"ledger {e['id']!r}" if isinstance(e.get("id"), str) and e["id"].strip() else "ledger entry"
     errs = [f"{label}: missing key '{k}'" for k in KEYS if k not in e]
     errs += [f"{label}: unknown key {k!r}" for k in e if k not in KEYS + OPTIONAL_KEYS]
-    if "kind" in e and e["kind"] is not True and e["kind"] not in KINDS:   # a bare YAML `true` means "true"
-        errs.append(f"{label}: 'kind' must be one of {', '.join(KINDS)}")
+    long = is_long(e)
+    if long:
+        if e.get("kind") not in LONG_KINDS:    # required; a bare YAML `true` is not a long kind
+            errs.append(f"{label}: a long video's 'kind' must be one of {', '.join(LONG_KINDS)}")
+    elif "kind" in e and e["kind"] is not True and e["kind"] not in KINDS:   # a bare YAML `true` means "true"
+        if e["kind"] in LONG_ONLY_KINDS:
+            errs.append(f"{label}: kind {e['kind']!r} is for long videos only (id L<NNN>-<slug>); a Short's 'kind' "
+                        f"must be one of {', '.join(KINDS)}")
+        else:
+            errs.append(f"{label}: 'kind' must be one of {', '.join(KINDS)}")
     if "category" in e and not (isinstance(e["category"], str) and CATEGORY_RE.fullmatch(e["category"])):
         errs.append(f"{label}: 'category' must be one lower-case word or hyphenated phrase")
-    if "id" in e and not (isinstance(e["id"], str) and ID_RE.fullmatch(e["id"])):
-        errs.append(f"{label}: id must be '<NNN>-<slug>' or 'idea-<slug>'")
+    if "id" in e and not (isinstance(e["id"], str) and (ID_RE.fullmatch(e["id"]) or LONG_ID_RE.fullmatch(e["id"]))):
+        errs.append(f"{label}: id must be '<NNN>-<slug>', 'idea-<slug>' or (a long video) 'L<NNN>-<slug>'")
     if "claim" in e and not (isinstance(e["claim"], str) and e["claim"].strip()):
         errs.append(f"{label}: 'claim' must be a non-empty sentence")
     t = e.get("topics")
@@ -239,13 +264,19 @@ def _entry_problems(e):
         errs.append(f"{label}: a dropped entry needs a 'reason'")
     v = e.get("video")
     if "video" in e:
-        if status == "coded" and not (isinstance(v, str) and VIDEO_RE.fullmatch(v)):
+        if status == "coded" and long:
+            m, own = LONG_VIDEO_RE.fullmatch(v) if isinstance(v, str) else None, LONG_ID_RE.fullmatch(e.get("id", ""))
+            if not m:
+                errs.append(f"{label}: a coded long entry needs 'video' (the long/ folder, long/<NNN>-<slug>)")
+            elif own and m.group(1) != f"{own.group(1)}-{own.group(2)}":
+                errs.append(f"{label}: 'video' must be long/{own.group(1)}-{own.group(2)} (the id's number and slug)")
+        elif status == "coded" and not (isinstance(v, str) and VIDEO_RE.fullmatch(v)):
             errs.append(f"{label}: a coded entry needs 'video' (the videos/ folder id, <NNN>-<slug>)")
         elif status in ("idea", "dropped") and v != "":
             errs.append(f"{label}: 'video' must be \"\" unless the status is coded")
     if status == "coded" and isinstance(sc, dict) and all(_int(sc.get(k)) for k in SCORE_KEYS):
         for k, lo in (("strange", MIN_STRANGE), ("obscurity", MIN_OBSCURITY), ("people", MIN_PEOPLE)):
-            if k != "people" and kind not in SCORED_KINDS:
+            if k != "people" and (long or kind not in SCORED_KINDS):
                 continue
             if sc[k] < lo:
                 errs.append(f"{label}: a coded story needs {k} >= {lo} (has {sc[k]})")
@@ -375,8 +406,10 @@ def change_problems(base_entries, base_banned, new_entries, new_banned):
 
 
 def video_problems(vid, entries):
-    """a (non-template) video needs exactly one ledger entry with video == vid and status coded"""
-    n = sum(1 for e in entries if isinstance(e, dict) and e.get("video") == vid and e.get("status") == "coded")
+    """a (non-template) videos/ folder needs exactly one ledger entry with video == vid and status coded. A long
+    entry (L<NNN>-<slug>, video long/<NNN>-<slug>) belongs to a long/ folder, never to a videos/ one, so it is ignored"""
+    n = sum(1 for e in entries if isinstance(e, dict) and not is_long(e) and e.get("video") == vid
+            and e.get("status") == "coded")
     if n == 1:
         return []
     if n == 0:
