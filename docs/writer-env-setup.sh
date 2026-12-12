@@ -7,17 +7,28 @@
 #
 # PyPI is very slow from the cloud session (58 kB/s - 1 MB/s measured), so every Python package comes from one
 # pre-built bundle on this repo's `writer-deps` release (Linux, CPython 3.11, CPU-only torch; built from
-# requirements.txt + requirements-voice.txt + en_core_web_sm). GitHub downloads are fast there.
+# requirements.txt + requirements-voice.txt + en_core_web_sm). GitHub downloads are fast there. A bundle for another
+# Python is made with `pip download --only-binary=:all: --no-deps --python-version 3.X --platform manylinux...` of every
+# wheel in the existing bundle (torch from https://download.pytorch.org/whl/cpu; en_core_web_sm copied as is).
 set -euo pipefail
 export PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=ignore
 URL=https://github.com/ZhaztedValles/orange-juice-3d/releases/download/writer-deps
-SHA=98dd5d510fc57243cf26d49414f9219f9e1816a3f1d3b640c8242aae5ccedd7a
+
+# The bundle's compiled wheels only fit one Python version, so pick the bundle that matches this machine's Python.
+# (The cloud image moved from Debian / Python 3.11 to Ubuntu 24.04 / Python 3.12 in early December 2026; a cp311
+# bundle on 3.12 fails with "No matching distribution found for torch==2.15.0".)
+PYV=$(python -c 'import sys; print(f"{sys.version_info[0]}{sys.version_info[1]}")')
+case "$PYV" in
+  311) SHA=98dd5d510fc57243cf26d49414f9219f9e1816a3f1d3b640c8242aae5ccedd7a ;;
+  312) SHA=a826ca1a3425cafd11627ae566354311e062e7cb0f352991f54e19efb444f85f ;;
+  *) echo "No writer-deps bundle for Python $PYV (only 3.11 and 3.12): build one (docs/writer-env-setup.sh)"; exit 1 ;;
+esac
 
 python --version
 command -v espeak-ng || (apt-get update -q && apt-get install -y -q espeak-ng)   # Kokoro's fallback for unknown words
 
 cd /tmp
-curl -fsSL --retry 5 -o oj-wheels.tar "$URL/oj-writer-wheels-py311.tar"
+curl -fsSL --retry 5 -o oj-wheels.tar "$URL/oj-writer-wheels-py$PYV.tar"
 echo "$SHA  oj-wheels.tar" | sha256sum -c -
 tar -xf oj-wheels.tar                      # -> /tmp/wheels/*.whl
 # --ignore-installed: Debian's own PyYAML 6.0.1 has no RECORD file and cannot be uninstalled
