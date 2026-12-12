@@ -82,26 +82,65 @@ These tokens are forbidden anywhere in that code, comments and string literals i
 - Engine modules never import from a video folder. When an engine module needs a value that differs per video, it
   takes it as a parameter (default: the bridge template's value).
 
-## Long chapters (milestone 1)
+## Long videos
 
-The nightly Shorts writer never creates or edits anything under `long/` (Accept rejects it); this section is for the long-video pipeline only.
+The nightly Shorts writer never creates or edits anything under `long/` (Accept rejects it); this section is for the
+long-video pipeline only. `python tools/long_check.py long/<NNN-slug> [--stage start|chapter:<N>|full]` enforces it
+(stage `start`: story, scripts, voices and shared, chapters may lack code; `chapter:<N>`: chapter N's code must be
+complete too; `full`, the default: every chapter complete). It prints `ok <id>` or the problems, exit 0 / 1.
 
-A long video is a folder `long/<NNN-slug>/` (same `NNN-slug` pattern as `videos/`) of chapter folders `ch<N>/`. A
-chapter holds the same code and data files as a Short (`Video.tsx` with `export const FRAMES = <int>;`, its own
-modules, `voice.wav`, `words.json`, `audio.json`, `shots.json`), no `meta.yml` / `SCRIPT.md`, plus `chapter.json`
-`{"n": <int>, "title": "<string>"}`. Engine imports are one level deeper: `../../../src/engine/<module>`.
+A long video is a folder `long/<NNN-slug>/` (same `NNN-slug` pattern as `videos/`):
 
-- `npm run gen` registers every chapter as the composition `ojl-<NNN-slug>-ch<N>`, 1920x1080 at 30 fps, wrapped in
-  `WithLongOverlay`: phrase subtitles (1-2 lines, Poppins, bottom of frame; never one word) from `words.json`, and a
-  "CHAPTER n / title" card from `chapter.json` for the first 3 s. Keep faces and the action out of the bottom 20 % of
-  the frame, where the subtitles sit.
+```
+story.yml  SCRIPT.md  meta.yml  shared/ (*.ts, README.md)  ch1/ ... chK/
+```
+
+Nothing else is allowed (no other files or folders, no symbolic links, no subfolders in `shared/` or `ch<N>/`; the file
+extensions and size limits of a Short apply, plus 120 MB for the whole folder).
+
+- **`story.yml`**: `title`, `kind` (one of `rise`, `mystery`, `disaster`, `true-crime`, `what-if`, `heist-or-con`,
+  `how-it-works`), `chapters: [{n, title, seconds}]` with `n` = 1..K in order, 5 <= K <= 8, and
+  `thumbnail: {chapter, frame, lines}` (`lines`: 1-2 strings of at most 14 characters; `frame` must lie inside that
+  chapter once it is coded). `posted: true|false` is optional (set once the video is public).
+- **`SCRIPT.md`**: the facts, each with its source numbers in brackets, and a `## Sources` section with the numbered list
+  `N. <url>` (numbers 1, 2, 3, ... without gaps, one `http(s)` URL per line; nothing else in that section).
+- **`meta.yml`**: `title` (<= 100), `description` (no timestamps such as `0:00` or `12:30`: assembly adds the chapter
+  list), `tags` (3-12), `sources` (>= 2 distinct URLs), `living_people` (list of names, `[]` when none; required).
+- **`shared/`**: `*.ts` / `*.tsx` modules every chapter may use, plus `README.md`. They import only engine modules
+  (`../../../src/engine/<module>`), the packages a Short may use, and `./<file>` of `shared/` itself. They may not
+  import a chapter or anything else.
+- **`ch<N>/`**: `SCRIPT.md` (narration between the markers, as in a Short), `chapter.json` `{"n": <int>, "title": "<string>"}`
+  (exactly the story.yml values), `voice.wav` (24 or 48 kHz) + `words.json` (voice 75-112 s, words matching the
+  narration), and once coded `Video.tsx` (`export const FRAMES = <int>;`, declared once), its own modules,
+  `audio.json`, `shots.json`. Imports: `../../../src/engine/<module>`, `./<file>`, `../shared/<file>` and the allowed
+  packages; every other path (`../ch2/x`, `../../videos/...`, `../shared/../x`) is rejected. The forbidden-token scan of
+  Shorts (`fetch`, `eval`, `process.`, `require`, ...) applies to chapters and `shared/` alike.
+  `FRAMES = ceil((last word end + 1.5) * 30)` give or take 15, and 80-110 s (2400-3300 frames).
+- Total length: the sum of the chapter voice lengths plus 1.5 s per chapter is 8:00-12:00.
+- Narration comments: `<!-- ... -->` inside the narration markers is never spoken (`tools/script_md.py` removes it
+  before the digit, word and voice checks).
+
+**Living people.** Every name in `meta.yml` `living_people` is checked in every chapter's narration, case-insensitively
+and as a whole word, both the full name and its last word (a one-word name: that word). Each narration line (one physical
+line of the `SCRIPT.md` narration block, so keep a sentence on one line) that contains one must end with a source mark
+`<!-- src a,b -->`: at least 2 different numbers, each an entry of the `## Sources` list whose host is on
+`tools/sources_allowlist.yml` and which are 2 different pages. Allowlist entries match the registrable domain and any
+subdomain (`wikipedia.org` matches `en.wikipedia.org`); entries starting with `.` (`.gov`, `.gov.uk`, `.gov.ph`) are
+suffix matches on the host. A multi-line or unterminated comment in a narration line is a problem.
+
+**Engine and rendering.** `npm run gen` registers every chapter as the composition `ojl-<NNN-slug>-ch<N>`, 1920x1080 at
+30 fps, wrapped in `WithLongOverlay`: phrase subtitles (1-2 lines, Poppins, bottom of frame; never one word) from
+`words.json`, and a "CHAPTER n / title" card from `chapter.json` for the first 3 s. Keep faces and the action out of the
+bottom 20 % of the frame, where the subtitles sit.
+
 - The chapter renders its own `ThreeCanvas width={1920} height={1080}`. three.js `fov` is vertical, so a Short's
   framing needs about 0.56x its fov in 16:9 for the same long-side view, then per-key re-framing.
 - Engine pixel sizes (ink, lens blur, grain, card rim) scale by `pxScale(width, height) = min(width, height) / 1080`,
   so they are specified at the 1080-px short side and equal the Shorts' pixel values at 1920x1080. A bloom MIP chain is
   sized for a fixed 1080-px short side.
 - `python tools/render_plan.py --long-chapter long/<NNN-slug>/ch<N>` plans the render; `render-long.yml` renders it
-  (dispatch only). `long/000-sample/ch1` is the bridge Short re-framed as the sample chapter.
+  (dispatch only). `long/000-sample/ch1` is the bridge Short re-framed as the sample chapter (a render sample, not a
+  long video: it has no `story.yml` and is not checked by `long_check`). `long/001-napoleon-rise` is the worked example.
 
 ## `audio.json`
 

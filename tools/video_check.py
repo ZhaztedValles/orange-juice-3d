@@ -40,6 +40,8 @@ PACKAGES = frozenset(("react", "three", "remotion", "@remotion/three", "@react-t
                       "@react-three/postprocessing", "postprocessing"))
 JSM = "three/examples/jsm/"
 ENGINE_RE = re.compile(r"\.\./\.\./src/engine/([A-Za-z0-9_-]+)")
+ENGINE_RE_LONG = re.compile(r"\.\./\.\./\.\./src/engine/([A-Za-z0-9_-]+)")   # long/<id>/ch<N>/ and long/<id>/shared/ are one level deeper
+SHARED_RE = re.compile(r"\.\./shared/([A-Za-z0-9_][A-Za-z0-9_.-]*)")            # a long chapter's `../shared/<file>`
 SIBLING_RE = re.compile(r"\./([A-Za-z0-9_][A-Za-z0-9_.-]*)")
 JSM_RE = re.compile(r"[A-Za-z0-9_./-]+")
 FRAMES_DECL_RE = re.compile(r"\b(?:const|let|var)\s+FRAMES\b")      # any declaration, type annotation or not, comments included
@@ -258,23 +260,34 @@ def _check_shots(folder, frames):
     return out
 
 
-def _spec_ok(spec_, folder, files, engine):
+def _spec_ok(spec_, folder, files, engine, long=False, shared=None):
+    """long: a long-video chapter or its shared/ folder (engine one level deeper); shared: file names of the long
+    video's shared/ folder when `../shared/<file>` is allowed (chapters), None when it is not (shared/ itself)"""
     if spec_ in PACKAGES:
         return True
     if spec_.startswith(JSM):
         rest = spec_[len(JSM):]
         return bool(JSM_RE.fullmatch(rest)) and all(p not in ("", ".", "..") for p in rest.split("/"))
-    m = ENGINE_RE.fullmatch(spec_)
+    m = (ENGINE_RE_LONG if long else ENGINE_RE).fullmatch(spec_)
     if m:
         return m.group(1) in engine
+    if long and shared is not None:
+        m = SHARED_RE.fullmatch(spec_)
+        if m:
+            return _file_ok(m.group(1), shared)
     m = SIBLING_RE.fullmatch(spec_)
     if m:
         n = m.group(1)
-        return n == "words.json" or n in files and n.endswith((".ts", ".tsx", ".json")) or n + ".ts" in files or n + ".tsx" in files
+        return (n == "words.json" and not long) or _file_ok(n, files)
     return False
 
 
-def _check_code(folder, files, engine):
+def _file_ok(n, files):
+    """`n` names a .ts / .tsx / .json file in `files`, with or without the .ts / .tsx extension"""
+    return n in files and n.endswith((".ts", ".tsx", ".json")) or n + ".ts" in files or n + ".tsx" in files
+
+
+def _check_code(folder, files, engine, long=False, shared=None):
     out = []
     for name in sorted(files):
         if not name.lower().endswith(CODE):
@@ -295,10 +308,12 @@ def _check_code(folder, files, engine):
                     out.append(f"{name}: import specifier cannot be parsed (use a plain single-line quoted string)")
                 continue
             s = q.group(1) if q.group(1) is not None else q.group(2)
-            if s not in seen and not _spec_ok(s, folder, files, engine):
+            if s not in seen and not _spec_ok(s, folder, files, engine, long, shared):
                 seen.add(s)
+                where = ("../../../src/engine/<module>, ./<file> in the folder" + (", ../shared/<file>" if shared is not None else "")) \
+                    if long else "../../src/engine/<module>, ./<file> in the folder"
                 out.append(f"{name}: import {s!r} not allowed (only react, three, three/examples/jsm/*, remotion, @remotion/three, "
-                           f"@react-three/fiber, @react-three/postprocessing, postprocessing, ../../src/engine/<module>, ./<file> in the folder)")
+                           f"@react-three/fiber, @react-three/postprocessing, postprocessing, {where})")
         for tok, rx in FORBIDDEN:
             if rx.search(text):
                 out.append(f"{name}: forbidden token `{tok}`")

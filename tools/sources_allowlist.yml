@@ -1,0 +1,43 @@
+# Sources a long video may use to back a claim about a living person (tools/long_check.py).
+# Encyclopedias, major wire services and newspapers, official records. No tabloids, blogs, social media or partisan outlets.
+# An entry matches the registrable domain and any subdomain (wikipedia.org also matches en.wikipedia.org).
+# An entry that starts with "." is a suffix match on the host (.gov matches www.state.gov; .gov.uk matches www.gov.uk).
+domains:
+  - britannica.com
+  - wikipedia.org
+  - reuters.com
+  - apnews.com
+  - bbc.co.uk
+  - bbc.com
+  - nytimes.com
+  - wsj.com
+  - bloomberg.com
+  - theguardian.com
+  - ft.com
+  - npr.org
+  - pbs.org
+  - washingtonpost.com
+  - economist.com
+  - cnbc.com
+  - forbes.com
+  - latimes.com
+  - usatoday.com
+  - cbsnews.com
+  - nbcnews.com
+  - abcnews.go.com
+  - aljazeera.com
+  - dw.com
+  - france24.com
+  - lemonde.fr
+  - spiegel.de
+  - nhk.or.jp
+  - scmp.com
+  - .gov
+  - .gov.uk
+  - .gov.ph
+  - nobelprize.org
+  - history.com
+  - smithsonianmag.com
+  - nationalgeographic.com
+  - nature.com
+  - science.org
