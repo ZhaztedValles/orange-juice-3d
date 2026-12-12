@@ -156,9 +156,27 @@ export const VIDEOS: VideoEntry[] = [
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";
 import LW0 from "../long/000-sample/ch1/words.json";
+import L1, { FRAMES as LF1 } from "../long/001-napoleon-rise/ch1/Video";
+import LW1 from "../long/001-napoleon-rise/ch1/words.json";
+import L2, { FRAMES as LF2 } from "../long/001-napoleon-rise/ch2/Video";
+import LW2 from "../long/001-napoleon-rise/ch2/words.json";
+import L3, { FRAMES as LF3 } from "../long/001-napoleon-rise/ch3/Video";
+import LW3 from "../long/001-napoleon-rise/ch3/words.json";
+import L4, { FRAMES as LF4 } from "../long/001-napoleon-rise/ch4/Video";
+import LW4 from "../long/001-napoleon-rise/ch4/words.json";
+import L5, { FRAMES as LF5 } from "../long/001-napoleon-rise/ch5/Video";
+import LW5 from "../long/001-napoleon-rise/ch5/words.json";
+import L6, { FRAMES as LF6 } from "../long/001-napoleon-rise/ch6/Video";
+import LW6 from "../long/001-napoleon-rise/ch6/words.json";
 
 export type LongChapter = { id: string; n: number; title: string; Component: React.FC; frames: number; words: Word[] | null };
 
 export const LONG_CHAPTERS: LongChapter[] = [
   { id: "000-sample-ch1", n: 1, title: "The Bridge That Fell for a Song", Component: L0, frames: LF0, words: LW0 as Word[] },
+  { id: "001-napoleon-rise-ch1", n: 1, title: "The Boy Who Crowned Himself", Component: L1, frames: LF1, words: LW1 as Word[] },
+  { id: "001-napoleon-rise-ch2", n: 2, title: "The Outsider at School", Component: L2, frames: LF2, words: LW2 as Word[] },
+  { id: "001-napoleon-rise-ch3", n: 3, title: "The Guns of Toulon", Component: L3, frames: LF3, words: LW3 as Word[] },
+  { id: "001-napoleon-rise-ch4", n: 4, title: "A Whiff of Grapeshot", Component: L4, frames: LF4, words: LW4 as Word[] },
+  { id: "001-napoleon-rise-ch5", n: 5, title: "Pyramids and a Lost Fleet", Component: L5, frames: LF5, words: LW5 as Word[] },
+  { id: "001-napoleon-rise-ch6", n: 6, title: "Emperor", Component: L6, frames: LF6, words: LW6 as Word[] },
 ];
