@@ -521,6 +521,10 @@ def test_living_people_entry_shapes(v):
     "https://reuters.com/a b",
     "https://reuters.com/a\tb",
     "https://reuters.com/a\x00b",
+    "https://evil.com%40en.wikipedia.org/x",
+    "https://evil.com\uff20en.wikipedia.org/x",
+    "https://[::1/x",
+    "https://r\u0435uters.com/x",
 ])
 def test_bad_urls_are_rejected_everywhere(v, url):
     import video_check
@@ -591,3 +595,42 @@ def test_urls_in_description_are_not_name_mentions(v):
     set_yaml(v / "meta.yml", living_people=["Elon Musk"],
              description="A story.\n\nSources:\nhttps://en.wikipedia.org/wiki/Elon-Musk\nhttps://www.britannica.com/biography/Elon-Musk")
     assert probs(v) == []
+
+
+def test_zero_width_character_in_meta_title_is_reported_and_still_matched(v):
+    set_yaml(v / "meta.yml", living_people=["Elon Musk"], title="How Mu\u200bsk Did It")
+    ps = probs(v)
+    assert "meta.yml title contains an invisible character" in ps
+    assert any(p.startswith("meta.yml title names 'Elon Musk'") for p in ps)      # the Cf is folded away before matching
+
+
+def test_invisible_character_in_other_texts(v):
+    set_yaml(v / "meta.yml", description="A story\u200b about things.")
+    assert has(v, "meta.yml description contains an invisible character")
+    story = yaml.safe_load((v / "story.yml").read_text(encoding="utf-8"))
+    story["chapters"][1]["title"] = "The Outsider\u2060 at School"
+    story["thumbnail"]["lines"] = ["HE CROWNED", "HIM\u200dSELF"]
+    (v / "story.yml").write_text(yaml.safe_dump(story, sort_keys=False), encoding="utf-8")
+    (v / "ch3" / "chapter.json").write_text(json.dumps({"n": 3, "title": "The Guns\u200b of Toulon"}), encoding="utf-8")
+    ps = probs(v)
+    assert "story.yml chapter 2 title contains an invisible character" in ps
+    assert "story.yml thumbnail line 2 contains an invisible character" in ps
+    assert "ch3/chapter.json title contains an invisible character" in ps
+
+
+def test_non_latin_letters_in_narration_fail(v):
+    set_yaml(v / "meta.yml", living_people=["Elon Musk"])
+    set_line(v, "\u041cusk rockets,")                       # Cyrillic M
+    assert has(v, "ch1/SCRIPT.md: narration line", "contains non-Latin letters")
+
+
+@pytest.mark.parametrize("word", ["\u0391lpha", "Zeu\u03c2", "caf\u00e9", "\u0141\u00f3d\u017a", "Stra\u00dfe"])
+def test_non_latin_letter_matrix(v, word):
+    set_line(v, word + " rockets,")
+    bad = word in ("\u0391lpha", "Zeu\u03c2")
+    assert has(v, "contains non-Latin letters") is bad
+
+
+def test_non_ascii_path_is_fine_only_the_host_must_be_ascii():
+    import video_check
+    assert video_check._url_ok("https://en.wikipedia.org/wiki/\u0416")       # only hosts must be ASCII

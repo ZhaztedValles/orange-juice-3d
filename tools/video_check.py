@@ -119,8 +119,13 @@ def _int(x):
 def _url_ok(u):
     if not isinstance(u, str) or re.search(r"[\s\x00-\x1f\x7f\\]", u):    # a backslash is a slash to browsers, not to urlparse
         return False
-    p = urlparse(u)
-    return p.scheme in ("http", "https") and bool(p.netloc) and "@" not in p.netloc   # no userinfo: `https://evil.com@good.org/`
+    try:
+        p = urlparse(u)
+        host = (p.hostname or "").lower()
+    except ValueError:                                  # e.g. an unclosed `[` in the netloc
+        return False
+    # plain ASCII hosts only: no userinfo, no percent-encoded or non-ASCII (fullwidth @ ...) look-alikes
+    return p.scheme in ("http", "https") and bool(p.netloc) and "@" not in p.netloc and bool(re.fullmatch(r"[a-z0-9.-]+", host))
 
 
 def _url_key(u):

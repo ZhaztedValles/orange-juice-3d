@@ -121,7 +121,7 @@ extensions and size limits of a Short apply, plus 120 MB for the whole folder).
   before the digit, word and voice checks).
 
 **Living people.** `living_people` entries are a name, or `{name: <string>, aliases: [<string>, ...]}`. Narration and names
-are compared after NFKC, folding `’` / `‘` to `'`, dropping accents and lower-casing, as whole words. For the name and
+are compared after NFKC, removing invisible format characters, folding `’` / `‘` to `'`, dropping accents and lower-casing, as whole words. For the name and
 each alias the checker matches the full phrase, the last word (after dropping a trailing Jr / Sr / II / III / IV / V; the
 one word of a single-word name) and every word, or part of a hyphenated / apostrophe word, of 4 or more letters
 (`Alexandria Ocasio-Cortez` matches Alexandria, Ocasio, Cortez and Ocasio-Cortez). Each narration line (one physical
@@ -130,10 +130,10 @@ line of the `SCRIPT.md` narration block, so keep a sentence on one line) that co
 `tools/sources_allowlist.yml` and which are 2 different pages. Allowlist entries match the registrable domain and any
 subdomain (`wikipedia.org` matches `en.wikipedia.org`); entries starting with `.` (`.gov`, `.gov.uk`, `.gov.ph`) are
 suffix matches on the host. A multi-line or unterminated comment in a narration line is a problem, and so is any
-narration line with an invisible Unicode format character (zero-width space, BOM, ...), in every long video. A listed
+narration line with an invisible Unicode format character (zero-width space, BOM, ...) or a letter that is not Latin script (Cyrillic or Greek look-alikes), in every long video; an invisible character in a title, thumbnail line, description or `chapter.json` title is a problem too. A listed
 person named in a chapter title (`story.yml`, `chapter.json`), a thumbnail line or the `meta.yml` title / description
 (URLs ignored) needs at least one correctly marked narration line naming them. Source URLs (`SCRIPT.md`, `meta.yml`)
-may not contain whitespace, control characters, a backslash or userinfo (`user@host`); `video_check` applies the same rule.
+may not contain whitespace, control characters, a backslash or userinfo (`user@host`), and the host must be plain ASCII letters, digits, dots and hyphens (no percent-encoded or fullwidth look-alikes); `video_check` applies the same rule.
 
 **Engine and rendering.** `npm run gen` registers every chapter as the composition `ojl-<NNN-slug>-ch<N>`, 1920x1080 at
 30 fps, wrapped in `WithLongOverlay`: phrase subtitles (1-2 lines, Poppins, bottom of frame; never one word) from

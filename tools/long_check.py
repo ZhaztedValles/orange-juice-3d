@@ -265,8 +265,8 @@ def _has_invisible(text):
 
 
 def fold(text):
-    """NFKC, curly apostrophes to ', accents dropped, lower-case: the form names and narration are compared in"""
-    t = unicodedata.normalize("NFKC", text).translate(QUOTES)
+    """NFKC, invisible format characters (Cf) removed, curly apostrophes to ', accents dropped, lower-case: the form names and narration are compared in"""
+    t = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf").translate(QUOTES)
     t = "".join(c for c in unicodedata.normalize("NFKD", t) if unicodedata.category(c) != "Mn")
     return t.lower()
 
@@ -298,7 +298,13 @@ def _mentions(rxs, text):
     return any(rx.search(t) for rx in rxs)
 
 
+def _non_latin(text):
+    """True when the text has a letter that is neither ASCII nor a Latin-script letter (Cyrillic, Greek, ...): look-alikes"""
+    return any(c.isalpha() and not c.isascii() and not unicodedata.name(c, "").startswith("LATIN") for c in text)
+
+
 def _check_invisible(chapters):
+    """every narration line: no invisible (Cf) characters, no non-Latin letters"""
     out = []
     for n, d in sorted(chapters.items()):
         try:
@@ -308,7 +314,13 @@ def _check_invisible(chapters):
         for i, line in enumerate(raw.splitlines(), 1):
             if _has_invisible(line):
                 out.append(f"ch{n}/SCRIPT.md: narration line {i} contains an invisible character")
+            if _non_latin(line):
+                out.append(f"ch{n}/SCRIPT.md: narration line {i} contains non-Latin letters")
     return out
+
+
+def _check_invisible_texts(texts):
+    return [f"{where} contains an invisible character" for where, text in texts if isinstance(text, str) and _has_invisible(text)]
 
 
 def _check_people(chapters, people, sources, allow):
@@ -560,19 +572,20 @@ def problems(folder, stage="full"):
 
     # invisible characters in the narration, then living people (narration marks, then names elsewhere)
     out += _check_invisible(chdirs)
+    texts = [(f"story.yml chapter {c['n']} title", c.get("title")) for c in chs if isinstance(c, dict)] if isinstance(chs, list) else []
+    if isinstance(th, dict) and isinstance(th.get("lines"), list):
+        texts += [(f"story.yml thumbnail line {i}", x) for i, x in enumerate(th["lines"], 1)]
+    if isinstance(meta, dict):
+        texts += [("meta.yml title", meta.get("title")), ("meta.yml description", meta.get("description"))]
+    for n, d in sorted(chdirs.items()):
+        cj, err = vc._read_json(d / "chapter.json") if (d / "chapter.json").is_file() else (None, None)
+        if isinstance(cj, dict):
+            texts.append((f"ch{n}/chapter.json title", cj.get("title")))
+    out += _check_invisible_texts(texts)
     people = living_people(meta)
     if people and allow is not None:
         ps, good = _check_people(chdirs, people, sources, allow)
         out += ps
-        texts = [(f"story.yml chapter {c['n']} title", c.get("title")) for c in chs if isinstance(c, dict)] if isinstance(chs, list) else []
-        if isinstance(th, dict) and isinstance(th.get("lines"), list):
-            texts += [(f"story.yml thumbnail line {i}", x) for i, x in enumerate(th["lines"], 1)]
-        if isinstance(meta, dict):
-            texts += [("meta.yml title", meta.get("title")), ("meta.yml description", meta.get("description"))]
-        for n, d in sorted(chdirs.items()):
-            cj, err = vc._read_json(d / "chapter.json") if (d / "chapter.json").is_file() else (None, None)
-            if isinstance(cj, dict):
-                texts.append((f"ch{n}/chapter.json title", cj.get("title")))
         out += _check_other_mentions(people, good, texts)
     return out
 
