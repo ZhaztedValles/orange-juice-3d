@@ -8,11 +8,13 @@
 #   is skipped until it is pushed again, or until it is named in the `branch` input of a manual run.
 # check (contents: read) - main's trusted accept_check (a git worktree of main, never the branch's copy) on the branch's
 #   diff, `git merge --no-commit --no-ff` into main in the workspace, `npm run gen`, the trusted check again on the
-#   merged tree (path rules + video_check of every touched folder), then the registry check, tsc, pytest, vitest and a
-#   smoke still per touched video (artifact smoke-<branch>).
+#   merged tree (path rules + video_check of every touched folder; long_check of a touched long/ folder), then the
+#   registry check, tsc, pytest, vitest and a smoke still per touched video and per changed coded long chapter
+#   (artifact smoke-<branch>; a long start branch has no code, so no stills).
 # merge (contents: write, actions: write) - a fresh checkout of main: main may have moved since check only in state/
 #   (render state commits); the trusted check runs again on the actual merge (Python only), the registry is regenerated
-#   with main's scripts/gen-registry.mjs, then commit "Accept <branch>", push main (3 tries), dispatch render.yml, and
+#   with main's scripts/gen-registry.mjs, then commit "Accept <branch>", push main (3 tries), dispatch render.yml (a
+#   branch that touches long/: render-long.yml once per changed long chapter instead, nothing for a start branch), and
 #   last delete the branch (force-with-lease on the sha that was checked).
 # record-failure (contents: write, issues: write) - after any failed run on the branch (check failed or cancelled, or
 #   merge failed or cancelled before main was pushed), state/accept/<slug>.json = {sha, attempts, parked, reason}.
@@ -236,15 +238,23 @@ jobs:
         run: |
           mkdir -p "$TMPDIR" smoke
           deadline=$((SECONDS + 810))
-          while read -r id frames; do
+          # lines: "<id> <FRAMES>" (a Short, oj-<id>) or "long <id> ch<N> <FRAMES>" (a long chapter, ojl-<id>-ch<N>)
+          while read -r a b c d; do
+            if [ "$a" = long ]; then
+              id="$b-$c" frames="$d" comp="ojl-$b-$c" props=()
+              if [[ ! "$b" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ || ! "$c" =~ ^ch[1-9][0-9]?$ ]]; then id=""; fi
+            else
+              id="$a" frames="$b" comp="oj-$a" props=(--props='{"captions":false}')
+              if [ -n "$c" ]; then id=""; fi
+            fi
             if [[ ! "$id" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ || ! "$frames" =~ ^[0-9]+$ ]]; then
               echo "bad videos.txt line" | tee -a "$RUNNER_TEMP/problems.txt"; exit 1
             fi
             left=$((deadline - SECONDS))
             if [ "$left" -le 0 ]; then echo "smoke stills ran out of time before $id" >> "$RUNNER_TEMP/problems.txt"; exit 1; fi
-            echo "oj-$id: frame $((frames / 2)) of $frames"
-            if ! timeout -k 30 "$left" npx remotion still src/index.ts "oj-$id" "smoke/$id.png" --frame=$((frames / 2)) --scale=0.5 \
-                 --gl=swangle --props='{"captions":false}'; then
+            echo "$comp: frame $((frames / 2)) of $frames"
+            if ! timeout -k 30 "$left" npx remotion still src/index.ts "$comp" "smoke/$id.png" --frame=$((frames / 2)) --scale=0.5 \
+                 --gl=swangle "${props[@]}"; then
               echo "smoke still failed or hung for $id (see the step log)" >> "$RUNNER_TEMP/problems.txt"; exit 1
             fi
           done < "$RUNNER_TEMP/videos.txt"
@@ -308,7 +318,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write     # push main, delete the branch
-      actions: write      # dispatch render.yml
+      actions: write      # dispatch render.yml / render-long.yml
     outputs:
       pushed: ${{ steps.push.outputs.pushed }}
       content_rejected: ${{ steps.summary.outputs.content_rejected }}
@@ -368,7 +378,9 @@ jobs:
         id: merged
         env:
           BASE: ${{ steps.base.outputs.sha }}
-        run: python "$RUNNER_TEMP/trusted/tools/accept_check.py" "$BASE" "$HEAD_SHA" | tee -a "$RUNNER_TEMP/problems.txt"
+        run: |
+          python "$RUNNER_TEMP/trusted/tools/accept_check.py" --long-out "$RUNNER_TEMP/long.txt" "$BASE" "$HEAD_SHA" \
+            | tee -a "$RUNNER_TEMP/problems.txt"
 
       - uses: actions/setup-node@v4
         with:
@@ -421,12 +433,30 @@ jobs:
           done
           echo "pushed=true" >> "$GITHUB_OUTPUT"
 
+      # a Shorts (or stories-only) branch: render.yml picks up what is new. A branch that touches long/: render-long.yml
+      # once per changed long chapter (--long-out, "<id>/ch<N>"), never render.yml; a start branch has none.
       - name: Start the render
         id: dispatch
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run render.yml --ref main
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          rc=0
+          git diff --quiet "$BASE...$HEAD_SHA" -- long || rc=$?
+          if [ "$rc" = 0 ]; then
+            gh workflow run render.yml --ref main
+          elif [ "$rc" != 1 ]; then
+            echo "::error::git diff failed"; exit 1
+          else
+            while read -r chapter; do
+              if [[ ! "$chapter" =~ ^[0-9]{3}-[a-z0-9-]{3,50}/ch[1-9][0-9]?$ ]]; then
+                echo "::error::bad long.txt line"; exit 1
+              fi
+              echo "render-long.yml: $chapter"
+              gh workflow run render-long.yml -f chapter="$chapter" --ref main
+            done < "$RUNNER_TEMP/long.txt"
+          fi
 
       # Last, so a failed push or dispatch leaves the branch for the next run (which finds main up to date and
       # dispatches again); deleted only if it still points at the sha that was checked (a newer push gets its own run)
@@ -469,11 +499,18 @@ jobs:
             elif [ "$PUSHED" != "success" ]; then
               echo "### Merge failed for \`$BRANCH\`, not for its content - main unchanged, branch kept, attempt $ATTEMPT for this sha: counted; parked after 5, until then the next scheduled run retries"
             elif [ "$DISPATCHED" != "success" ]; then
-              echo "### \`$BRANCH\` merged into main; the render dispatch failed - re-run it: \`gh workflow run render.yml --ref main\` (the next Accept run also does, as the branch is kept)"
+              if [ -s "$RUNNER_TEMP/long.txt" ]; then
+                echo "### \`$BRANCH\` merged into main; a long render dispatch failed - re-run each chapter below by hand: \`gh workflow run render-long.yml -f chapter=<id>/ch<N> --ref main\` (the next Accept run does NOT)"
+                echo '```'
+                cat "$RUNNER_TEMP/long.txt"
+                echo '```'
+              else
+                echo "### \`$BRANCH\` merged into main; the render dispatch failed - re-run it: \`gh workflow run render.yml --ref main\` (the next Accept run also does, as the branch is kept)"
+              fi
             elif [ "$DELETED" != "success" ]; then
               echo "### \`$BRANCH\` merged, render dispatched; deleting the branch failed - delete it by hand"
             else
-              echo "### Accepted \`$BRANCH\`: merged into main, render dispatched, branch retired"
+              echo "### Accepted \`$BRANCH\`: merged into main, render dispatched (if any), branch retired"
             fi
             if [ -s "$RUNNER_TEMP/problems.txt" ]; then
               echo '```'

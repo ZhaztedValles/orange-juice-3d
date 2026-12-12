@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -784,3 +785,313 @@ def test_straight_copy_of_the_bridge_is_rejected(tmp_path):
     repo, cli = _ledger_repo(tmp_path, LEDGER_ENTRY, template=True)
     r = _run(repo, cli)
     assert r.returncode == 1 and "template: true" in r.stdout, r.stdout + r.stderr
+
+
+# --- long videos (long/<NNN-slug>/): one folder per branch, start stage or chapter code, frozen when posted ---
+
+LONG_MAIN = {
+    "000-sample": {"ch1/Video.tsx", "ch1/voice.wav"},
+    "001-napoleon-rise": {"story.yml", "SCRIPT.md", "meta.yml", "shared/cast.ts", "ch1/Video.tsx", "ch1/SCRIPT.md"},
+    "002-build-one": {"story.yml", "SCRIPT.md", "meta.yml", "shared/README.md", "shared/cast.ts",
+                      "ch1/SCRIPT.md", "ch1/voice.wav", "ch1/Video.tsx", "ch1/shots.json",
+                      "ch2/SCRIPT.md", "ch2/voice.wav", "ch2/Video.tsx", "ch2/shots.json",
+                      "ch3/SCRIPT.md", "ch3/voice.wav", "ch3/words.json", "ch3/chapter.json"},
+}
+LONG_STATE = {
+    "000-sample": {"frozen": "no story.yml on main", "held": set()},
+    "001-napoleon-rise": {"frozen": "story.yml on main says posted: true", "held": set()},
+    "002-build-one": {"frozen": "", "held": {2}},
+}
+START_FILES = ("story.yml", "SCRIPT.md", "meta.yml", "shared/README.md", "shared/cast.ts", "ch1/SCRIPT.md",
+               "ch1/chapter.json", "ch1/voice.wav", "ch1/words.json")
+
+
+def lprobs(*changed, state=LONG_STATE, main=LONG_MAIN):
+    return accept_check.long_path_problems(list(changed), state, main)
+
+
+def test_long_start_branch_paths_ok():
+    assert lprobs(*[("A", f"long/003-new-rise/{f}") for f in START_FILES], ("M", "stories/ledger.yml")) == []
+
+
+def test_long_start_branch_with_a_coded_chapter_rejected():
+    errs = lprobs(*[("A", f"long/003-new-rise/{f}") for f in START_FILES], ("A", "long/003-new-rise/ch1/Video.tsx"))
+    assert len(errs) == 1 and "long/003-new-rise/ch1/Video.tsx" in errs[0] and "start-stage" in errs[0]
+    for bad in ("shared/x.tsx", "notes.txt", "ch1/sub/a.ts", "shared/deep/a.ts", "ch1/shots.json"):
+        assert lprobs(("A", f"long/003-new-rise/{bad}")), bad
+
+
+def test_long_new_folder_number_must_beat_main():
+    errs = lprobs(("A", "long/002-other-one/story.yml"))
+    assert errs and "greater than every long number" in errs[0]
+
+
+def test_long_chapter_branch_ok():
+    assert lprobs(("A", "long/002-build-one/ch3/Video.tsx"), ("A", "long/002-build-one/ch3/audio.json"),
+                  ("A", "long/002-build-one/ch3/shots.json"), ("A", "long/002-build-one/ch3/world.ts")) == []
+
+
+def test_long_chapter_branch_touching_story_or_another_chapter_rejected():
+    for path in ("story.yml", "SCRIPT.md", "meta.yml", "shared/cast.ts", "ch3/SCRIPT.md", "ch3/voice.wav",
+                 "ch3/words.json", "ch3/chapter.json", "ch1/Video.tsx", "ch9/Video.tsx"):
+        errs = lprobs(("A", "long/002-build-one/ch3/Video.tsx"), ("M", f"long/002-build-one/{path}"))
+        assert len(errs) == 1 and path in errs[0], (path, errs)
+
+
+def test_long_chapter_already_coded_and_not_held_rejected():
+    errs = lprobs(("M", "long/002-build-one/ch1/Video.tsx"))
+    assert errs == ["long/002-build-one/ch1/Video.tsx: chapter 1 is already coded on main and not held"]
+
+
+def test_long_held_chapter_fix_ok():
+    assert lprobs(("M", "long/002-build-one/ch2/Video.tsx"), ("D", "long/002-build-one/ch2/shots.json"),
+                  ("A", "long/002-build-one/ch2/props.ts")) == []
+
+
+def test_long_videos_and_long_mix_rejected():
+    errs = lprobs(("A", "long/002-build-one/ch3/Video.tsx"), ("A", "videos/050-new-one/Video.tsx"))
+    assert errs == ["a branch may change videos/ or long/, never both"]
+
+
+def test_long_two_folders_rejected():
+    errs = lprobs(("A", "long/002-build-one/ch3/Video.tsx"), *[("A", f"long/003-new-rise/{f}") for f in START_FILES])
+    assert any("at most one long folder" in e and "002-build-one, 003-new-rise" in e for e in errs)
+
+
+def test_long_posted_folder_and_sample_frozen():
+    assert lprobs(("M", "long/001-napoleon-rise/ch1/Video.tsx")) == [
+        "the writer may not change long/001-napoleon-rise: it is frozen (story.yml on main says posted: true)"]
+    assert lprobs(("D", "long/001-napoleon-rise/story.yml"))          # not even a deletion
+    assert lprobs(("M", "long/000-sample/ch1/Video.tsx")) == ["the writer may not change the sample long/000-sample"]
+    # a folder with no facts at all is frozen too (fail closed)
+    assert "frozen" in lprobs(("A", "long/002-build-one/ch3/Video.tsx"), state={})[0]
+
+
+def test_long_whole_folder_delete_passes_paths_but_partial_does_not():
+    files = sorted(LONG_MAIN["002-build-one"])
+    assert lprobs(*[("D", f"long/002-build-one/{f}") for f in files], ("M", "stories/ledger.yml")) == []
+    assert lprobs(*[("D", f"long/002-build-one/{f}") for f in files[1:]])
+
+
+def test_long_bad_paths_rejected():
+    for path in ("long/x.md", "long/1-short/story.yml", "long/003-Upper/story.yml", "long/003-new-rise"):
+        assert lprobs(("A", path)), path
+    assert lprobs(("R100", "long/002-build-one/ch3/Video.tsx"))
+
+
+def test_long_state_of():
+    story = 'title: "x"\nposted: false\n'
+    assert accept_check.long_state_of(story, None, False) == {"frozen": "", "held": set()}
+    rs = {"chapters": {"1": {"status": "passed"}, "2": {"status": "held"}, "x": {"status": "held"}}, "status": "building"}
+    assert accept_check.long_state_of(story, rs, False) == {"frozen": "", "held": {2}}
+    for st in ("queued", "dropped"):
+        assert accept_check.long_state_of(story, dict(rs, status=st), False)["frozen"]
+    assert accept_check.long_state_of(story, rs, True)["frozen"]                       # posted-long marker
+    assert accept_check.long_state_of('title: "x"\nposted: true\n', None, False)["frozen"]
+    assert accept_check.long_state_of(None, None, False)["frozen"]                     # no story.yml (the sample)
+    assert accept_check.long_state_of("- [unclosed", None, False)["frozen"]
+    assert accept_check.long_state_of(story, "unreadable", False)["frozen"]
+    assert accept_check.long_state_of(story, {"chapters": []}, False)["frozen"]
+
+
+def test_shorts_paths_unchanged_by_long_rules():
+    assert accept_check.long_path_problems([("A", "videos/006-new-story/Video.tsx")], LONG_STATE, LONG_MAIN) == []
+
+
+# --- long videos end to end on a scratch repo built from long/001-napoleon-rise ---
+
+NAPOLEON = ROOT / "long" / "001-napoleon-rise"
+LONG_CODE = ("Video.tsx", "audio.json", "shots.json")
+
+
+def _long_entry(n, slug, claim, topics, status="coded"):
+    return (f"- id: L{n}-{slug}\n  claim: \"{claim}\"\n  topics: [{topics}]\n"
+            "  sources: [https://example.org/c, https://example.com/d]\n"
+            "  scores: {strange: 2, obscurity: 1, people: 3, visual: 4, provable: 4}\n"
+            f"  status: {status}\n  reason: \"\"\n  video: long/{n}-{slug}\n  date: \"2026-12-01\"\n  kind: rise\n")
+
+
+L001 = _long_entry("001", "napoleon-rise", "A Corsican boy became emperor of France", "napoleon, corsica")
+L002 = _long_entry("002", "build-one", "A clockmaker in Basel built a calculating engine", "basel, clockmaker")
+L003 = _long_entry("003", "new-rise", "A shepherd in Wales became a famous admiral", "wales, admiral")
+
+
+def _copy_long(dest, code_chapters):
+    """a copy of the Napoleon folder, not posted, with chapter code only in `code_chapters`"""
+    import shutil
+    shutil.copytree(NAPOLEON, dest)
+    story = dest / "story.yml"
+    story.write_text(story.read_text(encoding="utf-8").replace("posted: true\n", ""), encoding="utf-8", newline="\n")
+    for d in dest.glob("ch*"):
+        if int(d.name[2:]) not in code_chapters:
+            for f in d.iterdir():
+                if f.name not in ("SCRIPT.md", "chapter.json", "voice.wav", "words.json"):
+                    f.unlink()
+
+
+@pytest.fixture(scope="module")
+def long_repo(tmp_path_factory):
+    """main: the sample (a stub), a posted folder (a stub), 002-build-one (Napoleon with ch1, ch2 coded; ch2 held;
+    ch3..ch6 uncoded) and their ledger entries"""
+    repo = tmp_path_factory.mktemp("long") / "r"
+    (repo / "long" / "000-sample" / "ch1").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "t")
+    (repo / "long" / "000-sample" / "ch1" / "Video.tsx").write_text("x\n")
+    (repo / "long" / "001-napoleon-rise" / "ch1").mkdir(parents=True)
+    (repo / "long" / "001-napoleon-rise" / "story.yml").write_text('title: "x"\nposted: true\n')
+    (repo / "long" / "001-napoleon-rise" / "ch1" / "Video.tsx").write_text("x\n")
+    _copy_long(repo / "long" / "002-build-one", {1, 2})
+    (repo / "state" / "render-long").mkdir(parents=True)
+    (repo / "state" / "render-long" / "002-build-one.json").write_text(json.dumps(
+        {"chapters": {"1": {"status": "passed", "attempts": 1, "reasons": [], "updated": "2026-12-01T00:00:00Z"},
+                      "2": {"status": "held", "attempts": 2, "reasons": ["x"], "updated": "2026-12-01T00:00:00Z"}},
+         "status": "building"}))
+    (repo / "stories").mkdir()
+    (repo / "stories" / "ledger.yml").write_text(L001 + L002, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "main")
+    return repo
+
+
+def _long_branch(repo, name):
+    _git(repo, "checkout", "-q", "-f", "-B", name, "main")
+    _git(repo, "clean", "-fdxq")
+
+
+def _long_run(repo, tmp_path, *extra):
+    cli = [sys.executable, str(ROOT / "tools" / "accept_check.py")]
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    v, lo = tmp_path / "v.txt", tmp_path / "l.txt"
+    r = subprocess.run(cli + ["--videos-out", str(v), "--long-out", str(lo), *extra, "main", "HEAD"], cwd=repo,
+                       capture_output=True, text=True)
+    p = subprocess.run(cli + ["--paths-only", "main", "HEAD"], cwd=repo, capture_output=True, text=True)
+    return r, p, (v.read_text() if v.exists() else None), (lo.read_text() if lo.exists() else None)
+
+
+def test_long_cli_start_branch(long_repo, tmp_path):
+    repo = long_repo
+    _long_branch(repo, "claude/start")
+    _copy_long(repo / "long" / "003-new-rise", set())
+    (repo / "stories" / "ledger.yml").write_text(L001 + L002 + L003, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "start")
+    r, p, v, lo = _long_run(repo, tmp_path)
+    assert r.returncode == 0 and p.returncode == 0, r.stdout + r.stderr + p.stdout
+    assert "long folder(s): 003-new-rise" in r.stdout
+    assert v == "" and lo == ""                        # no code yet: no stills, nothing to render
+
+    # without its ledger entry
+    (repo / "stories" / "ledger.yml").write_text(L001 + L002, encoding="utf-8")
+    _git(repo, "commit", "-qam", "no entry")
+    r, p, v, lo = _long_run(repo, tmp_path / "b")
+    assert r.returncode == 1 and "long/003-new-rise: 0 coded long entries" in r.stdout, r.stdout
+    assert v is None and lo is None
+
+    # a new folder may not claim to be posted
+    (repo / "stories" / "ledger.yml").write_text(L001 + L002 + L003, encoding="utf-8")
+    with open(repo / "long" / "003-new-rise" / "story.yml", "a", encoding="utf-8", newline="\n") as f:
+        f.write("posted: true\n")
+    _git(repo, "commit", "-qam", "posted")
+    r, _, _, _ = _long_run(repo, tmp_path / "c")
+    assert r.returncode == 1 and "may not say posted: true" in r.stdout, r.stdout
+
+
+def test_long_cli_start_branch_with_code_rejected(long_repo, tmp_path):
+    import shutil
+    repo = long_repo
+    _long_branch(repo, "claude/start-code")
+    _copy_long(repo / "long" / "003-new-rise", set())
+    for f in LONG_CODE:
+        shutil.copy(NAPOLEON / "ch1" / f, repo / "long" / "003-new-rise" / "ch1" / f)
+    (repo / "stories" / "ledger.yml").write_text(L001 + L002 + L003, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "start with code")
+    r, p, _, _ = _long_run(repo, tmp_path)
+    assert r.returncode == 1 and p.returncode == 1
+    assert "long/003-new-rise/ch1/Video.tsx: a new long folder may hold only start-stage files" in p.stdout
+
+
+def _code_chapter(repo, n):
+    import shutil
+    for f in (NAPOLEON / f"ch{n}").iterdir():
+        if f.name not in ("SCRIPT.md", "chapter.json", "voice.wav", "words.json"):
+            shutil.copy(f, repo / "long" / "002-build-one" / f"ch{n}" / f.name)
+
+
+def test_long_cli_chapter_branch(long_repo, tmp_path):
+    repo = long_repo
+    _long_branch(repo, "claude/ch3")
+    _code_chapter(repo, 3)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "ch3")
+    r, p, v, lo = _long_run(repo, tmp_path)
+    assert r.returncode == 0 and p.returncode == 0, r.stdout + r.stderr + p.stdout
+    frames = (NAPOLEON / "ch3" / "Video.tsx").read_text(encoding="utf-8")
+    import re
+    n = re.search(r"export const FRAMES = (\d+);", frames).group(1)
+    assert v == f"long 002-build-one ch3 {n}\n"
+    assert lo == "002-build-one/ch3\n"
+
+    # touching story.yml as well
+    with open(repo / "long" / "002-build-one" / "story.yml", "a", encoding="utf-8", newline="\n") as f:
+        f.write("# x\n")
+    _git(repo, "commit", "-qam", "story")
+    r, p, v, lo = _long_run(repo, tmp_path / "b")
+    assert r.returncode == 1 and p.returncode == 1 and "long/002-build-one/story.yml" in p.stdout
+    assert v is None and lo is None
+
+
+def test_long_cli_chapter_already_coded_and_not_held_rejected(long_repo, tmp_path):
+    repo = long_repo
+    _long_branch(repo, "claude/ch1")
+    with open(repo / "long" / "002-build-one" / "ch1" / "Video.tsx", "a", encoding="utf-8", newline="\n") as f:
+        f.write("// x\n")
+    _git(repo, "commit", "-qam", "ch1")
+    r, p, _, _ = _long_run(repo, tmp_path)
+    assert r.returncode == 1 and "chapter 1 is already coded on main and not held" in p.stdout
+
+
+def test_long_cli_held_chapter_fix(long_repo, tmp_path):
+    repo = long_repo
+    _long_branch(repo, "claude/ch2")
+    with open(repo / "long" / "002-build-one" / "ch2" / "Video.tsx", "a", encoding="utf-8", newline="\n") as f:
+        f.write("// fixed\n")
+    _git(repo, "commit", "-qam", "ch2")
+    r, p, v, lo = _long_run(repo, tmp_path)
+    assert r.returncode == 0 and p.returncode == 0, r.stdout + r.stderr + p.stdout
+    assert v.startswith("long 002-build-one ch2 ") and lo == "002-build-one/ch2\n"
+
+
+def test_long_cli_posted_folder_frozen(long_repo, tmp_path):
+    repo = long_repo
+    _long_branch(repo, "claude/posted")
+    (repo / "long" / "001-napoleon-rise" / "ch1" / "Video.tsx").write_text("y\n")
+    _git(repo, "commit", "-qam", "posted")
+    r, p, _, _ = _long_run(repo, tmp_path)
+    assert r.returncode == 1 and "long/001-napoleon-rise: it is frozen" in p.stdout, p.stdout
+
+
+def test_long_cli_drop(long_repo, tmp_path):
+    repo = long_repo
+    _long_branch(repo, "claude/drop")
+    _git(repo, "rm", "-r", "-q", "long/002-build-one")
+    _git(repo, "commit", "-q", "-m", "drop without the ledger")
+    r, p, _, _ = _long_run(repo, tmp_path)
+    assert p.returncode == 0 and r.returncode == 1 and "long/002-build-one: a long folder may be deleted only" in r.stdout
+    dropped = L002.replace("status: coded", "status: dropped").replace('reason: ""', 'reason: "failed twice"') \
+        .replace("video: long/002-build-one", 'video: ""')
+    (repo / "stories" / "ledger.yml").write_text(L001 + dropped, encoding="utf-8")
+    _git(repo, "commit", "-qam", "drop")
+    r, p, v, lo = _long_run(repo, tmp_path / "b")
+    assert r.returncode == 0 and p.returncode == 0, r.stdout + r.stderr
+    assert v == "" and lo == ""
+
+
+def test_long_cli_shorts_branch_writes_an_empty_long_out(tmp_path):
+    repo, cli = _ledger_repo(tmp_path, LEDGER_ENTRY)
+    lo = tmp_path / "l.txt"
+    r = _run(repo, cli[:2] + ["--long-out", str(lo)] + cli[2:])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert lo.read_text() == "" and "long folder" not in r.stdout

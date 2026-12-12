@@ -1,7 +1,7 @@
 """Server-side gate for the writer's branches (claude/<name>: the routine's session branch), run by .github/workflows/accept.yml.
 
 Usage:
-  python tools/accept_check.py [--paths-only] [--videos-out FILE] <base> <head>
+  python tools/accept_check.py [--paths-only] [--videos-out FILE] [--long-out FILE] <base> <head>
       checks `git diff --name-status --no-renames <base>...<head>` against the path rules below, then (unless
       --paths-only) every touched video folder of the working tree (the merged tree in the workflow) with
       video_check.problems, and the story ledger (ledger.problems on stories/ledger.yml and banned.yml when either is changed;
@@ -10,7 +10,9 @@ Usage:
       ledger.video_problems: every touched video other than 000-bridge needs exactly one coded ledger entry). A touched
       folder that no longer exists (a dropped video) is skipped by those checks and by --videos-out, and must be a held
       video on main whose ledger entry is dropped in the diff. Prints `accepted: ...` (exit 0) or the problems (exit 1).
-      --videos-out writes "<id> <FRAMES>" per touched video folder, for the smoke stills.
+      --videos-out writes "<id> <FRAMES>" per touched video folder, and "long <id> ch<N> <FRAMES>" per changed coded
+      long chapter, for the smoke stills; --long-out writes "<id>/ch<N>" per long chapter to render after the merge
+      (both files are written only when the branch is accepted; empty when there is nothing of that kind).
   python tools/accept_check.py --branch REF
       exit 0 when REF is a writer branch name (claude/<[A-Za-z0-9._-]+>, not claude/smoke-*), 1 otherwise.
   python tools/accept_check.py --find [--only BRANCH] [--tripwire-out FILE]
@@ -38,6 +40,19 @@ Path rules: the writer may add or modify only
 deletes only inside a new or held folder (a held folder may be deleted completely when its ledger entry becomes
 `dropped` in the same diff: nothing is then checked or rendered for it); `template: true` only in the template; the template 000-bridge never; a new folder's number must be greater than
 every number on main (templates included); a held folder is changeable only while it has not been posted.
+
+Long videos (long/<NNN-slug>/, checked by tools/long_check.py): a branch that touches long/ may change only
+  long/<NNN-slug>/... and stories/ledger.yml, stories/banned.yml (never videos/ as well), in at most ONE long folder.
+  A new folder (its number greater than every long number on main) may hold only start-stage files: story.yml,
+  SCRIPT.md, meta.yml, shared/<file>.(ts|md), ch<N>/(SCRIPT.md|chapter.json|voice.wav|words.json); it needs exactly one
+  coded ledger entry (L<NNN>-<slug>, video long/<NNN>-<slug>), may not say `posted: true`, and passes
+  `long_check --stage start`. In an existing folder the writer may add, modify or delete only chapter code,
+  ch<N>/<file>.(ts|tsx|json) other than chapter.json and words.json, of a chapter that is on main and either has no
+  Video.tsx there or is `held` in state/render-long/<id>.json; each such chapter passes `long_check --stage chapter:<N>`
+  and is rendered after the merge (--long-out). A whole existing folder may be deleted only when its coded ledger entry
+  becomes `dropped` in the same diff. Frozen, never changed: the sample 000-sample, a folder whose story.yml on main says
+  `posted: true`, whose state/posted-long/L<NNN>-<slug>.json exists on main, whose render-long status is queued or
+  dropped, or whose story.yml or render state on main cannot be read.
 """
 import json
 import re
@@ -56,6 +71,15 @@ BRANCH_RE = re.compile(r"claude/(?!smoke-)[A-Za-z0-9][A-Za-z0-9._-]*", re.ASCII)
 NO_HISTORY = "no common history with main"
 STATUSES = ("A", "M", "D")
 WORKFLOW_RE = re.compile(r"\.github(?:/|$)", re.ASCII | re.IGNORECASE)
+LONG_PATH_RE = re.compile(r"long/(\d{3}-[a-z0-9-]{3,50})/(.+)", re.ASCII)
+LONG_SAMPLE = "000-sample"      # the hand-made sample (no story.yml): frozen, like the template 000-bridge
+LONG_START_RE = re.compile(r"story\.yml|SCRIPT\.md|meta\.yml|shared/[\w.-]+\.(?:ts|md)"
+                           r"|ch[1-9]\d?/(?:SCRIPT\.md|chapter\.json|voice\.wav|words\.json)", re.ASCII)
+LONG_CODE_RE = re.compile(r"ch([1-9]\d?)/([\w.-]+\.(?:ts|tsx|json))", re.ASCII)
+LONG_START_ONLY = ("chapter.json", "words.json")     # written with the voice at the start stage, never by a chapter
+LONG_CODED_RE = re.compile(r"ch([1-9]\d?)/Video\.tsx", re.ASCII)
+LONG_CHAPTER_RE = re.compile(r"ch([1-9]\d?)/.+", re.ASCII)
+LONG_FROZEN_STATUSES = ("queued", "dropped")
 
 
 def branch_ok(ref):
@@ -402,6 +426,184 @@ def drop_problems(base, repo, gone, held, ledger):
         return [f"stories: cannot check the dropped videos ({' '.join(str(e).split()) or type(e).__name__})"]
 
 
+
+# ---------------------------------------------------------------- long videos
+
+def long_state_of(story_text, render_state, posted):
+    """{"frozen": reason ("" when the folder may change), "held": {chapter numbers held}} of one long folder on main,
+    from its story.yml text (None when missing), its parsed state/render-long JSON (None when missing; anything that
+    is not a dict when unreadable) and whether its state/posted-long marker exists. Fails closed: anything unreadable
+    freezes the folder."""
+    import yaml
+    if posted:
+        return {"frozen": "posted (state/posted-long marker on main)", "held": set()}
+    if story_text is None:
+        return {"frozen": "no story.yml on main", "held": set()}
+    try:
+        story = yaml.safe_load(story_text)
+    except yaml.YAMLError:
+        story = None
+    if not isinstance(story, dict):
+        return {"frozen": "story.yml on main cannot be read", "held": set()}
+    if story.get("posted") is not False and "posted" in story:
+        return {"frozen": "story.yml on main says posted: true", "held": set()}
+    if render_state is None:
+        return {"frozen": "", "held": set()}        # nothing rendered yet: no chapter is held
+    chapters = render_state.get("chapters", {}) if isinstance(render_state, dict) else None
+    if not isinstance(render_state, dict) or not isinstance(chapters, dict):
+        return {"frozen": "its render-long state on main cannot be read", "held": set()}
+    if render_state.get("status") in LONG_FROZEN_STATUSES:
+        return {"frozen": f"render-long status {render_state['status']}", "held": set()}
+    held = {int(n) for n, c in chapters.items()
+            if isinstance(n, str) and re.fullmatch(r"[1-9]\d?", n, re.ASCII) and isinstance(c, dict)
+            and c.get("status") == "held"}
+    return {"frozen": "", "held": held}
+
+
+def touched_long(changed):
+    """{id: [(status, path inside the folder)]} of the long folders the diff touches"""
+    out = {}
+    for st, p in changed:
+        if m := LONG_PATH_RE.fullmatch(p):
+            out.setdefault(m.group(1), []).append((st, m.group(2)))
+    return dict(sorted(out.items()))
+
+
+def long_chapters(rels):
+    """sorted chapter numbers that the (status, path inside the folder) changes touch"""
+    return sorted({int(m.group(1)) for _, rel in rels if (m := LONG_CHAPTER_RE.fullmatch(rel))})
+
+
+def _existing_long_problems(lid, rels, state, files):
+    """problems with the changes `rels` to the long folder `lid` that is on main with these `files`"""
+    state = state if isinstance(state, dict) else {"frozen": "no facts about it on main"}     # fail closed
+    if state.get("frozen"):
+        return [f"the writer may not change long/{lid}: it is frozen ({state['frozen']})"]
+    if all(st == "D" for st, _ in rels) and {rel for _, rel in rels} == set(files):
+        return []           # the whole folder is deleted: drop_long_problems needs its ledger entry dropped
+    chapters = {int(m.group(1)) for f in files if (m := LONG_CHAPTER_RE.fullmatch(f))}
+    coded = {int(m.group(1)) for f in files if (m := LONG_CODED_RE.fullmatch(f))}
+    held = state.get("held") or set()
+    errs = []
+    for st, rel in rels:
+        m = LONG_CODE_RE.fullmatch(rel)
+        if not m or m.group(2) in LONG_START_ONLY:
+            errs.append(f"long/{lid}/{rel}: in a long folder on main the writer may change only chapter code "
+                        f"(ch<N>/<file>.ts|tsx|json, not chapter.json or words.json), or delete the whole folder "
+                        f"when its ledger entry is dropped")
+            continue
+        n = int(m.group(1))
+        if n not in chapters:
+            errs.append(f"long/{lid}/{rel}: chapter {n} is not on main (chapters are added only by a new folder)")
+        elif n in coded and n not in held:
+            errs.append(f"long/{lid}/{rel}: chapter {n} is already coded on main and not held")
+    return errs
+
+
+def long_path_problems(changed, long_state, existing_long_on_main):
+    """problems with the long/ paths of the branch's changes (empty when it touches no long/ path); the other paths
+    are path_problems' business, except that videos/ next to long/ is a problem here.
+    long_state: {id: long_state_of(...)} for the folders on main; existing_long_on_main: {id: set of the file paths
+    inside long/<id>/ on main}."""
+    longs = [(st, p) for st, p in changed if p.startswith("long/")]
+    if not longs:
+        return []
+    errs = []
+    if any(p.startswith("videos/") for _, p in changed):
+        errs.append("a branch may change videos/ or long/, never both")
+    for st, path in longs:
+        if st not in STATUSES:
+            errs.append(f"{path}: change type {st!r} not allowed (only add, modify, delete)")
+        elif not LONG_PATH_RE.fullmatch(path):
+            errs.append(f"the writer may not change {path} (only long/<NNN-slug>/... and stories/ledger.yml, "
+                        f"stories/banned.yml)")
+    ids = touched_long([(st, p) for st, p in longs if st in STATUSES])
+    if len(ids) > 1:
+        errs.append(f"a branch may change at most one long folder (this one changes {', '.join(ids)})")
+    top = max((int(v[:3]) for v in existing_long_on_main if v[:3].isdigit()), default=-1)
+    for lid, rels in ids.items():
+        if lid == LONG_SAMPLE:
+            errs.append(f"the writer may not change the sample long/{lid}")
+        elif lid in existing_long_on_main:
+            errs += _existing_long_problems(lid, rels, long_state.get(lid), existing_long_on_main[lid])
+        elif int(lid[:3]) <= top:
+            errs.append(f"new long folder {lid}: its number must be greater than every long number on main "
+                        f"(highest {top:03d})")
+        else:
+            errs += [f"long/{lid}/{rel}: a new long folder may hold only start-stage files (story.yml, SCRIPT.md, "
+                     f"meta.yml, shared/<file>.ts|md, ch<N>/SCRIPT.md|chapter.json|voice.wav|words.json)"
+                     for _, rel in rels if not LONG_START_RE.fullmatch(rel)]
+    return list(dict.fromkeys(errs))
+
+
+def main_long_facts(base, repo):
+    """(existing_long_on_main, long_state) on main (= base), for long_path_problems"""
+    existing, state = {}, {}
+    for lid in _ls(base, "long", repo, dirs=True):
+        out = _git("ls-tree", "-r", "-z", "--name-only", f"{base}:long/{lid}", repo=repo)
+        existing[lid] = {f for f in out.split("\0") if f}
+        story = _git("show", f"{base}:long/{lid}/story.yml", repo=repo) \
+            if _exists(base, f"long/{lid}/story.yml", repo) else None
+        rs = None
+        if _exists(base, f"state/render-long/{lid}.json", repo):
+            try:
+                rs = json.loads(_git("show", f"{base}:state/render-long/{lid}.json", repo=repo))
+            except ValueError:
+                rs = "unreadable"
+        state[lid] = long_state_of(story, rs, _exists(base, f"state/posted-long/L{lid}.json", repo))
+    return existing, state
+
+
+def long_ledger_problems(lid, entries, ledger):
+    """a long/ folder needs exactly one coded ledger entry L<NNN>-<slug> with video long/<NNN>-<slug>"""
+    n = sum(1 for e in entries if isinstance(e, dict) and ledger.is_long(e) and e.get("video") == f"long/{lid}"
+            and e.get("status") == "coded")
+    if n == 1:
+        return []
+    return [f"{n} coded long entries in stories/ledger.yml for video 'long/{lid}' (need exactly one)"]
+
+
+def long_content_problems(base, repo, long_ids, existing_long, ledger):
+    """the merged tree's touched long folders (long_check at the right stage, ledger entry, drops).
+    Returns (problems, still lines, render lines). Never raises."""
+    import long_check
+    errs, stills, renders = [], [], []
+    try:
+        entries, _ = ledger.load(repo)
+        status = {e.get("id"): e.get("status") for e in entries if isinstance(e, dict)}
+        base_entries = None
+        for lid, rels in long_ids.items():
+            if lid == LONG_SAMPLE:
+                continue        # path_problems rejects it
+            folder = repo / "long" / lid
+            if not folder.is_dir():         # deleted completely: only as a drop
+                if base_entries is None:
+                    base_entries = _base_list(base, "stories/ledger.yml", repo, ledger)
+                ids = [e.get("id") for e in base_entries if isinstance(e, dict) and ledger.is_long(e)
+                       and e.get("video") == f"long/{lid}" and e.get("status") == "coded"]
+                if not (lid in existing_long and ids and all(status.get(i) == "dropped" for i in ids)):
+                    errs.append(f"long/{lid}: a long folder may be deleted only when it is on main and its ledger "
+                                f"entry becomes dropped in this diff")
+                continue
+            errs += [f"long/{lid}: {p}" for p in long_ledger_problems(lid, entries, ledger)]
+            if lid not in existing_long:
+                errs += [f"long/{lid}: {p}" for p in long_check.problems(folder, "start")]
+                story = long_check._read_yaml(folder / "story.yml", "story.yml")[0] \
+                    if (folder / "story.yml").is_file() else None
+                if isinstance(story, dict) and story.get("posted") is True:
+                    errs.append(f"long/{lid}: a new long folder may not say posted: true")
+                continue
+            frames = long_check.chapter_frames(folder)
+            for n in long_chapters(rels):
+                errs += [f"long/{lid}: {p}" for p in long_check.problems(folder, f"chapter:{n}")]
+                if n in frames:
+                    stills.append(f"long {lid} ch{n} {frames[n]}")
+                renders.append(f"{lid}/ch{n}")
+        return list(dict.fromkeys(errs)), stills, renders
+    except Exception as e:  # noqa: BLE001 - a content rejection, never a traceback
+        return [f"long: cannot check the long folders ({' '.join(str(e).split()) or type(e).__name__})"], [], []
+
+
 def main(argv):
     if argv[:1] == ["--branch"] and len(argv) == 2:
         ok = branch_ok(argv[1])
@@ -434,11 +636,16 @@ def main(argv):
         return 0
     paths_only = "--paths-only" in argv
     argv = [a for a in argv if a != "--paths-only"]
-    videos_out = None
-    if "--videos-out" in argv:
-        i = argv.index("--videos-out")
-        videos_out = argv[i + 1]
-        del argv[i:i + 2]
+    outs = {}
+    for flag in ("--videos-out", "--long-out"):
+        if flag in argv:
+            i = argv.index(flag)
+            if i + 1 >= len(argv):
+                print(__doc__, file=sys.stderr)
+                return 2
+            outs[flag] = argv[i + 1]
+            del argv[i:i + 2]
+    videos_out, long_out = outs.get("--videos-out"), outs.get("--long-out")
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
@@ -446,8 +653,15 @@ def main(argv):
     repo = _repo()
     changed = changes(base, head, repo)
     existing, held = main_facts(base, repo)
-    errs = path_problems(changed, held, existing)
+    # long/ paths have their own rules (long_path_problems); a branch without them is checked exactly as before
+    errs = path_problems([c for c in changed if not c[1].startswith("long/")], held, existing)
+    long_ids = touched_long(changed)
+    existing_long = {}
+    if any(p.startswith("long/") for _, p in changed):
+        existing_long, long_state = main_long_facts(base, repo)
+        errs += long_path_problems(changed, long_state, existing_long)
     vids = touched_videos(changed)
+    long_stills, long_renders = [], []
     if not paths_only:
         import ledger
         import video_check
@@ -460,11 +674,16 @@ def main(argv):
             errs += [f"videos/{vid}: {p}" for p in video_check.template_problems(repo / "videos" / vid)]
         errs += drop_problems(base, repo, gone, held, ledger)
         errs += story_problems(base, repo, changed, alive, ledger)
+        if long_ids:
+            ps, long_stills, long_renders = long_content_problems(base, repo, long_ids, existing_long, ledger)
+            errs += ps
         if videos_out and not errs:
-            Path(videos_out).write_text("".join(f"{v} {spec.frames(repo / 'videos' / v)}\n" for v in alive),
-                                        encoding="utf-8")
+            Path(videos_out).write_text("".join(f"{v} {spec.frames(repo / 'videos' / v)}\n" for v in alive)
+                                        + "".join(f"{x}\n" for x in long_stills), encoding="utf-8")
+        if long_out and not errs:
+            Path(long_out).write_text("".join(f"{x}\n" for x in long_renders), encoding="utf-8")
     print("\n".join(errs) if errs else f"accepted: {len(changed)} changed file(s), video folder(s): "
-          f"{' '.join(vids) or 'none'}")
+          f"{' '.join(vids) or 'none'}" + (f", long folder(s): {' '.join(long_ids)}" if long_ids else ""))
     return 1 if errs else 0
 
 
