@@ -1,0 +1,14 @@
+title: "The Rise of Napoleon"
+kind: rise
+chapters:
+  - {n: 1, title: "The Boy Who Crowned Himself", seconds: 103.1}
+  - {n: 2, title: "The Outsider at School", seconds: 103.0}
+  - {n: 3, title: "The Guns of Toulon", seconds: 101.3}
+  - {n: 4, title: "A Whiff of Grapeshot", seconds: 103.5}
+  - {n: 5, title: "Pyramids and a Lost Fleet", seconds: 104.6}
+  - {n: 6, title: "Emperor", seconds: 99.0}
+thumbnail:
+  chapter: 1
+  frame: 470
+  lines: ["HE CROWNED", "HIMSELF"]
+posted: true
