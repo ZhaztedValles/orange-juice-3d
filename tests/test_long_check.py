@@ -624,6 +624,16 @@ def test_non_latin_letters_in_narration_fail(v):
     assert has(v, "ch1/SCRIPT.md: narration line", "contains non-Latin letters")
 
 
+def test_non_latin_letters_in_meta_title_fail(v):
+    set_yaml(v / "meta.yml", title="How \u041cusk Did It")             # Cyrillic M look-alike outside the narration
+    assert "meta.yml title contains non-Latin letters" in probs(v)
+
+
+def test_modifier_apostrophe_is_not_non_latin(v):
+    set_line(v, "Napoleon\u02bcs rockets,")
+    assert not has(v, "contains non-Latin letters")
+
+
 @pytest.mark.parametrize("word", ["\u0391lpha", "Zeu\u03c2", "caf\u00e9", "\u0141\u00f3d\u017a", "Stra\u00dfe"])
 def test_non_latin_letter_matrix(v, word):
     set_line(v, word + " rockets,")

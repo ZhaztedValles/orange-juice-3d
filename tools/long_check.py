@@ -300,7 +300,8 @@ def _mentions(rxs, text):
 
 def _non_latin(text):
     """True when the text has a letter that is neither ASCII nor a Latin-script letter (Cyrillic, Greek, ...): look-alikes"""
-    return any(c.isalpha() and not c.isascii() and not unicodedata.name(c, "").startswith("LATIN") for c in text)
+    return any(c.isalpha() and not c.isascii() and not unicodedata.name(c, "").startswith("LATIN")
+               for c in text.translate(QUOTES))   # U+02BC (a "letter") is an apostrophe here
 
 
 def _check_invisible(chapters):
@@ -320,7 +321,15 @@ def _check_invisible(chapters):
 
 
 def _check_invisible_texts(texts):
-    return [f"{where} contains an invisible character" for where, text in texts if isinstance(text, str) and _has_invisible(text)]
+    """titles, thumbnail lines, the description: no invisible characters and no non-Latin look-alike letters"""
+    out = []
+    for where, text in texts:
+        if isinstance(text, str):
+            if _has_invisible(text):
+                out.append(f"{where} contains an invisible character")
+            if _non_latin(text.translate(QUOTES)):
+                out.append(f"{where} contains non-Latin letters")
+    return out
 
 
 def _check_people(chapters, people, sources, allow):
