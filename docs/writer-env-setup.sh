@@ -14,16 +14,29 @@ set -euo pipefail
 export PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=ignore
 URL=https://github.com/ZhaztedValles/orange-juice-3d/releases/download/writer-deps
 
-# The bundle's compiled wheels only fit one Python version, so pick the bundle that matches this machine's Python.
-# (The cloud image moved from Debian / Python 3.11 to Ubuntu 24.04 / Python 3.12 in early December 2026; a cp311
-# bundle on 3.12 fails with "No matching distribution found for torch==2.15.0".)
-PYV=$(python -c 'import sys; print(f"{sys.version_info[0]}{sys.version_info[1]}")')
+# The bundle's compiled wheels only fit one Python version, and kokoro 0.9.4 needs Python < 3.13. The cloud image
+# moved from Python 3.11 to 3.13 in early December 2026 ("No matching distribution found for torch==2.15.0"). So:
+# Python 3.11 or 3.12 uses its own bundle; any other Python gets a standalone CPython 3.12 (python-build-standalone,
+# pinned + checksummed) installed in /opt/python3.12 and linked as `python` / `python3` / `pip` in /usr/local/bin.
+pyv() { python -c 'import sys; print(f"{sys.version_info[0]}{sys.version_info[1]}")' 2>/dev/null || echo none; }
+if [ "$(pyv)" != 311 ] && [ "$(pyv)" != 312 ]; then
+  echo "Python $(pyv) has no bundle: installing a standalone Python 3.12"
+  PBS=https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-x86_64-unknown-linux-gnu-install_only.tar.gz
+  curl -fsSL --retry 5 -o /tmp/py312.tgz "$PBS"
+  echo "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7  /tmp/py312.tgz" | sha256sum -c -
+  rm -rf /opt/python3.12 && mkdir -p /opt/python3.12
+  tar -xzf /tmp/py312.tgz -C /opt/python3.12 --strip-components=1 && rm /tmp/py312.tgz
+  for n in python python3 python3.12 pip pip3; do ln -sf "/opt/python3.12/bin/$n" "/usr/local/bin/$n"; done
+  hash -r
+fi
+PYV=$(pyv)
 case "$PYV" in
   311) SHA=98dd5d510fc57243cf26d49414f9219f9e1816a3f1d3b640c8242aae5ccedd7a ;;
   312) SHA=a826ca1a3425cafd11627ae566354311e062e7cb0f352991f54e19efb444f85f ;;
-  *) echo "No writer-deps bundle for Python $PYV (only 3.11 and 3.12): build one (docs/writer-env-setup.sh)"; exit 1 ;;
+  *) echo "python is still $PYV after installing 3.12 (is /usr/local/bin late in PATH? PATH=$PATH)"; exit 1 ;;
 esac
 
+command -v python
 python --version
 command -v espeak-ng || (apt-get update -q && apt-get install -y -q espeak-ng)   # Kokoro's fallback for unknown words
 
