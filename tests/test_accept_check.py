@@ -905,6 +905,18 @@ def test_long_assembling_folder_frozen():
     assert lprobs(*[("D", f"long/002-build-one/{f}") for f in files], ("M", "stories/ledger.yml"), state=state) == errs
 
 
+def test_long_retry_chapter_is_not_held_so_not_writer_fixable():
+    """`retry` (an infrastructure failure, render-long re-renders it) is not held: the writer may not change it"""
+    rs = {"chapters": {"1": {"status": "retry", "infra": 2, "attempts": 1, "updated": "2026-12-14T12:00:00+00:00"},
+                       "2": {"status": "held", "attempts": 1}}, "status": "building"}
+    ls = accept_check.long_state_of('title: "x"\n', rs, False)
+    assert ls == {"frozen": "", "held": {2}}
+    state = dict(LONG_STATE, **{"002-build-one": ls})
+    assert lprobs(("M", "long/002-build-one/ch1/Video.tsx"), state=state) == \
+        ["long/002-build-one/ch1/Video.tsx: chapter 1 is already coded on main and not held"]
+    assert lprobs(("M", "long/002-build-one/ch2/Video.tsx"), state=state) == []
+
+
 def test_shorts_paths_unchanged_by_long_rules():
     assert accept_check.long_path_problems([("A", "videos/006-new-story/Video.tsx")], LONG_STATE, LONG_MAIN) == []
 

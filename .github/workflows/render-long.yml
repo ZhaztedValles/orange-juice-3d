@@ -1,21 +1,24 @@
 # Render one long 16:9 chapter (long/<NNN-slug>/ch<N>, composition ojl-<NNN-slug>-ch<N>, 1920x1080) and record it.
 # Same shape as render.yml: plan -> 16 parallel chunk renders -> finish (check the pieces, join, mix, mux, QA, gate),
 # then: a pass uploads final.mp4 as L<NNN>-<slug>-ch<N>.mp4 to the `long-parts` prerelease and marks the chapter
-# passed in state/render-long/<NNN-slug>.json; a gate fail (or a mix the chapter's audio.json breaks) holds it (attempts
-# + 1, the gate's reasons). When that makes every chapter of story.yml passed, the video turns `assembling` (Accept
-# freezes it) and, once that is saved, assemble-long.yml is dispatched. A chunk that fails or times out holds the
-# chapter too (held-on-render-failure). A chapter folder without story.yml (long/000-sample) is rendered for review
-# only: no upload, no state. Every run also uploads the `long-<chapter id>` artifact (final.mp4, qa.json, qa/report.md).
+# passed in state/render-long/<NNN-slug>.json. When that makes every chapter of story.yml passed, the video turns
+# `assembling` (Accept freezes it) and, once that is saved, assemble-long.yml is dispatched.
+# Content failures hold the chapter (attempts + 1, the reasons; the writer fixes it): the QA gate fails, the mix the
+# chapter's audio.json breaks, or the plan rejects the chapter's own code (bad FRAMES, missing Video.tsx / chapter.json;
+# record-failure). Infrastructure failures do not count an attempt: a chunk job that fails or times out
+# (record-failure), or a finish that crashes with no gate verdict (join, mux, QA), marks the chapter `retry`
+# (`infra` + 1) and the sweep renders it again; the 3rd infrastructure failure in a row holds it after all.
+# A chapter folder without story.yml (long/000-sample) is rendered for review only: no upload, no state. Every run also uploads the `long-<chapter id>` artifact (final.mp4, qa.json, qa/report.md).
 #
 # Sweep (the backstop, on the schedule or dispatched with no chapter): tools/render_long_state.py sweep finds the coded
-# chapters of the videos in progress on main that were never rendered (no state entry) or whose merged fix was never
-# rendered (held, code newer than the hold), with no render-long run queued or running for them (run-name
+# chapters of the videos in progress on main that were never rendered (no state entry), are `retry`, or whose merged
+# fix was never rendered (held, code newer than the hold), with no render-long run queued or running for them (run-name
 # `render-long <id>/ch<N>`), and dispatches at most 6; and re-dispatches assemble-long for a video `assembling` for over
 # 3 h with no L<NNN>-<slug>.mp4 in queue-long.
 #
 # Security (public repo): plan and render execute (or prepare) writer-authored Video.tsx, so they get `contents: read`
 # only, no secrets, no persisted git credentials, and only plan (which runs no video code) saves caches. finish,
-# held-on-render-failure and sweep hold the write permissions and never run video code (ffmpeg and the repo's Python
+# record-failure and sweep hold the write permissions and never run video code (ffmpeg and the repo's Python
 # only); their checkouts do not persist credentials (tools/save_state.sh sets the push credential). The chapter input
 # is validated against a strict pattern before anything uses it and only ever reaches scripts through `env:`.
 name: render-long
@@ -105,6 +108,7 @@ jobs:
       composition: ${{ steps.plan.outputs.composition }}
       frames: ${{ steps.plan.outputs.frames }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      rejected: ${{ steps.plan.outputs.rejected }}
     env:
       INPUT_CHAPTER: ${{ inputs.chapter }}
     steps:
@@ -125,7 +129,19 @@ jobs:
             echo "::error::chapter must look like 000-sample/ch1 (<NNN-slug>/ch<N>)"
             exit 1
           fi
-          plan=$(python tools/render_plan.py --long-chapter "long/$INPUT_CHAPTER")
+          # exit 1 with a message = the chapter's own files are wrong (a content failure, recorded by record-failure);
+          # anything else (a traceback, another exit code) is a crash: the job fails and nothing is recorded
+          set +e
+          plan=$(python tools/render_plan.py --long-chapter "long/$INPUT_CHAPTER" 2> plan_err.txt)
+          rc=$?
+          set -e
+          cat plan_err.txt
+          if [ "$rc" = 1 ] && [ -s plan_err.txt ] && ! grep -q '^Traceback' plan_err.txt; then
+            echo "rejected=plan rejected the chapter: $(tr '\r\n' '  ' < plan_err.txt | cut -c1-300)" >> "$GITHUB_OUTPUT"
+            echo "::error::$INPUT_CHAPTER: the plan rejected the chapter"
+            exit 0
+          fi
+          if [ "$rc" != 0 ]; then exit "$rc"; fi
           echo "$plan"
           {
             echo "chapter=$(jq -r '.chapter' <<< "$plan")"
@@ -135,12 +151,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # Warm the caches here, where no video code runs, so the render jobs only ever restore them
-      - uses: actions/setup-node@v4
+      - if: steps.plan.outputs.rejected == ''
+        uses: actions/setup-node@v4
         with:
           node-version: 22
 
       # node_modules includes Remotion's downloaded headless shell (node_modules/.remotion), so one cache covers both
       - name: Cache node_modules + Remotion browser
+        if: steps.plan.outputs.rejected == ''
         id: nm
         uses: actions/cache@v4
         with:
@@ -149,10 +167,11 @@ jobs:
           lookup-only: true
 
       - name: Install
-        if: steps.nm.outputs.cache-hit != 'true'
+        if: steps.plan.outputs.rejected == '' && steps.nm.outputs.cache-hit != 'true'
         run: npm ci && npx remotion browser ensure
 
       - name: Cache Kenney models
+        if: steps.plan.outputs.rejected == ''
         id: kenney
         uses: actions/cache@v4
         with:
@@ -161,11 +180,12 @@ jobs:
           lookup-only: true
 
       - name: Fetch Kenney models (CC0, never committed)
-        if: steps.kenney.outputs.cache-hit != 'true'
+        if: steps.plan.outputs.rejected == '' && steps.kenney.outputs.cache-hit != 'true'
         run: node scripts/fetch-kenney.mjs
 
   render:
     needs: plan
+    if: needs.plan.outputs.rejected == ''
     runs-on: ubuntu-latest
     timeout-minutes: 150
     permissions:
@@ -227,22 +247,26 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
-  # A chunk failed or timed out: hold the chapter so the writer fixes it (no video code runs here)
-  held-on-render-failure:
+  # The plan rejected the chapter (content: held, attempts + 1, the plan's reason) or a chunk job failed or timed out
+  # (infrastructure: retry, attempts unchanged; the 3rd in a row holds it). No video code runs here.
+  record-failure:
     needs: [plan, render]
-    if: always() && needs.plan.result == 'success' && needs.render.result == 'failure'
+    if: >-
+      always() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.rejected != '' || needs.render.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write     # commit state/render-long
     env:
       INPUT_CHAPTER: ${{ inputs.chapter }}
+      REJECTED: ${{ needs.plan.outputs.rejected }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Hold
+      - name: Record
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -251,10 +275,16 @@ jobs:
           fi
           vid=${INPUT_CHAPTER%/ch*}
           n=${INPUT_CHAPTER##*/ch}
-          bash tools/save_state.sh "Render-long: $INPUT_CHAPTER held" \
-            python3 tools/render_long_state.py chapter "$vid" "$n" held --reason "render failed (chunk job failed or timed out)" \
+          if [ -n "$REJECTED" ]; then
+            status=held; reason=$REJECTED
+          else
+            status=retry; reason="render failed (chunk job failed or timed out)"
+          fi
+          bash tools/save_state.sh "Render-long: $INPUT_CHAPTER $status" \
+            python3 tools/render_long_state.py chapter "$vid" "$n" "$status" --reason="$reason" \
             --out "$RUNNER_TEMP/record.json"
-          echo "::error::$INPUT_CHAPTER held: render failed (chunk job failed or timed out)"
+          cat "$RUNNER_TEMP/record.json"
+          echo "::error::$INPUT_CHAPTER $status: $reason"
           exit 1
 
   finish:
@@ -351,11 +381,12 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # pass -> passed; QA fail or a mix the chapter's audio.json breaks -> held; anything else (join, mux, QA crash) is
-      # infrastructure: no state, so the sweep renders the chapter again. Review-only chapters (no story.yml): nothing.
+      # pass -> passed; QA fail or a mix the chapter's audio.json breaks -> held; no gate verdict otherwise (setup,
+      # join, mux or QA crashed) -> retry (infrastructure). Review-only chapters (no story.yml): nothing.
       - name: Decide
         id: decide
-        if: always() && steps.join.outcome == 'success' && steps.input.outputs.record == 'true'
+        if: >-
+          !cancelled() && steps.input.outputs.record == 'true'
         env:
           GATE: ${{ steps.gate.outputs.result }}
           MIX: ${{ steps.mix.outcome }}
@@ -368,7 +399,8 @@ jobs:
             { echo "build_mix failed:"; tail -n 5 mix_err.txt; } > reasons.txt
             echo "status=held" >> "$GITHUB_OUTPUT"
           else
-            echo "status=error" >> "$GITHUB_OUTPUT"
+            echo "render failed (finish: join, mux or QA crashed with no gate verdict)" > reasons.txt
+            echo "status=retry" >> "$GITHUB_OUTPUT"
           fi
 
       # before the state says passed, so a passed chapter always has its part in long-parts
@@ -385,26 +417,34 @@ jobs:
           cp final.mp4 "L$CHAPTER.mp4"
           gh release upload long-parts "L$CHAPTER.mp4" --clobber
 
-      # re-made on a fresh main each try (tools/save_state.sh with a command): chapters of one video share the file
+      # re-made on a fresh main each try (tools/save_state.sh with a command): chapters of one video share the file.
+      # A pass whose upload failed is an infrastructure failure: retry.
       - name: Save render state
         id: save
         if: >-
-          always() && (steps.store.outcome == 'success' || steps.decide.outputs.status == 'held')
+          !cancelled() && steps.decide.outputs.status != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          STATUS: ${{ steps.decide.outputs.status }}
+          DECIDED: ${{ steps.decide.outputs.status }}
+          STORE: ${{ steps.store.outcome }}
           VID: ${{ steps.input.outputs.video }}
           N: ${{ steps.input.outputs.n }}
         run: |
+          STATUS=$DECIDED
+          if [ "$STATUS" = "passed" ] && [ "$STORE" != "success" ]; then
+            STATUS=retry
+            echo "render passed but the upload to long-parts failed" > reasons.txt
+          fi
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
           cp reasons.txt "$RUNNER_TEMP/reasons.txt" 2>/dev/null || : > "$RUNNER_TEMP/reasons.txt"
           args=(chapter "$VID" "$N" "$STATUS" --out "$RUNNER_TEMP/record.json")
-          if [ "$STATUS" = "held" ]; then args+=(--reasons-file "$RUNNER_TEMP/reasons.txt"); fi
+          if [ "$STATUS" != "passed" ]; then args+=(--reasons-file "$RUNNER_TEMP/reasons.txt"); fi
           bash tools/save_state.sh "Render-long: $INPUT_CHAPTER $STATUS" python tools/render_long_state.py "${args[@]}"
           cat "$RUNNER_TEMP/record.json"
           echo "assemble=$(jq -r '.assemble' "$RUNNER_TEMP/record.json")" >> "$GITHUB_OUTPUT"
-          if [ "$STATUS" = "held" ]; then
+          if [ "$STATUS" != "passed" ]; then
             while read -r r; do
-              if [ -n "$r" ]; then echo "::error::$INPUT_CHAPTER held: $r"; fi
+              if [ -n "$r" ]; then echo "::error::$INPUT_CHAPTER $STATUS: $r"; fi
             done < "$RUNNER_TEMP/reasons.txt"
           fi
 
@@ -437,8 +477,10 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - name: Fail the run when the gate failed or the chapter is held
-        if: always() && (steps.gate.outputs.result == 'fail' || steps.decide.outputs.status == 'held')
+      - name: Fail the run when the gate failed or the chapter is held or retried
+        if: >-
+          always() && (steps.gate.outputs.result == 'fail' || steps.decide.outputs.status == 'held' ||
+          steps.decide.outputs.status == 'retry' || steps.save.outputs.status == 'retry')
         run: |
           if [ -f reasons.txt ]; then
             while read -r r; do

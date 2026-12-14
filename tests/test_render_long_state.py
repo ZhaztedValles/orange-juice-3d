@@ -49,6 +49,31 @@ def test_passed_keeps_attempts_and_clears_reasons():
     assert rls.set_chapter(None, 3, "passed", now=T0)["chapters"]["3"]["attempts"] == 0
 
 
+def test_retry_counts_infra_keeps_attempts_and_holds_on_the_third():
+    st = rls.set_chapter(None, 2, "held", ["too dark"], now=T0)                  # attempts 1
+    st = rls.set_chapter(st, 2, "retry", ["chunk failed"], now=T0)
+    assert st["chapters"]["2"] == {"status": "retry", "infra": 1, "attempts": 1, "updated": "2026-12-14T12:00:00+00:00"}
+    st = rls.set_chapter(st, 2, "retry", now=T0)
+    assert st["chapters"]["2"]["infra"] == 2 and st["chapters"]["2"]["attempts"] == 1
+    st = rls.set_chapter(st, 2, "retry", now=T0)
+    assert st["chapters"]["2"] == {"status": "held", "attempts": 2, "reasons": [rls.INFRA_REASON],
+                                   "updated": "2026-12-14T12:00:00+00:00"}
+    assert rls.INFRA_REASON == "render failed 3 times for infrastructure reasons (see the render-long runs)"
+
+
+def test_a_content_verdict_resets_the_infra_count():
+    st = rls.set_chapter(None, 1, "retry", now=T0)
+    st = rls.set_chapter(st, 1, "retry", now=T0)
+    st = rls.set_chapter(st, 1, "passed", now=T0)
+    assert st["chapters"]["1"]["attempts"] == 0
+    st = rls.set_chapter(st, 1, "retry", now=T0)
+    assert st["chapters"]["1"]["infra"] == 1 and st["chapters"]["1"]["attempts"] == 0
+    st = rls.set_chapter(st, 1, "held", ["gate"], now=T0)
+    st = rls.set_chapter(st, 1, "retry", now=T0)
+    assert st["chapters"]["1"] == {"status": "retry", "infra": 1, "attempts": 1, "updated": "2026-12-14T12:00:00+00:00"}
+    assert st["status"] == "building"
+
+
 def test_set_chapter_keeps_status_and_sorts_chapters():
     st = rls.set_chapter({"status": "building", "chapters": {"10": {"status": "passed", "attempts": 0}}}, 2, "passed",
                          now=T0)
@@ -192,6 +217,27 @@ def test_sweep_held_chapter_only_when_a_fix_merged_after_the_hold():
               code_times={VID: {1: later, 2: earlier, 3: later}})
     assert p["chapters"] == [f"{VID}/ch1"]          # ch2: no fix since the hold; ch3: held twice (a drop)
     assert sweep(dirs(**{VID: {"story": story(3), "coded": {1, 2, 3}}}), render=render)["chapters"] == []
+
+
+def test_sweep_redispatches_retry_chapters():
+    retry = {"status": "retry", "infra": 1, "attempts": 0, "updated": T0.isoformat()}
+    d = dirs(**{VID: {"story": story(3), "coded": {1, 2, 3}}})
+    render = {VID: {"status": "building", "chapters": {"1": retry, "2": ch("passed", 0), "3": retry}}}
+    assert sweep(d, render=render)["chapters"] == [f"{VID}/ch1", f"{VID}/ch3"]
+    runs = [{"status": "in_progress", "displayTitle": f"render-long {VID}/ch3"}]
+    assert sweep(d, render=render, runs=runs)["chapters"] == [f"{VID}/ch1"]
+    assert sweep(d, render=render, cap=1)["chapters"] == [f"{VID}/ch1"]
+
+
+def test_record_retry_then_held_after_three(tmp_path):
+    sd, ld = make_long(tmp_path)
+    for k in (1, 2):
+        r = rls.record(sd, ld, VID, 1, "retry", ["chunk failed"], now=T0)
+        assert r["state"]["chapters"]["1"] == {"status": "retry", "infra": k, "attempts": 0,
+                                               "updated": "2026-12-14T12:00:00+00:00"}
+    r = rls.record(sd, ld, VID, 1, "retry", ["chunk failed"], now=T0)
+    assert r["state"]["chapters"]["1"]["status"] == "held" and r["state"]["chapters"]["1"]["attempts"] == 1
+    assert not r["assemble"]
 
 
 def test_sweep_skips_chapters_with_a_run_queued_or_in_progress():

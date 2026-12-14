@@ -65,6 +65,16 @@ def test_held_chapter_is_fixed_first():
     assert p["reasons"] == ["too dark"] and "long/002-lost-ship/ch2/" in p["steps"]
 
 
+def test_retry_chapter_is_neither_fixed_nor_dropped():
+    # retry = an infrastructure failure render-long re-renders itself: not held, so no fix and no drop, even when old
+    old = (NOW - timedelta(days=10)).isoformat()
+    retry = {"status": "retry", "infra": 2, "attempts": 1, "updated": old}
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=2), "coded": {1, 2}}})
+    p = plan(dirs=dirs, render={"002-lost-ship": {"status": "building", "chapters": {"1": ch("passed", 1),
+                                                                                      "2": retry}}})
+    assert p["action"] == "start" and p["id"] is None        # nothing to fix, code or drop; one video in progress
+
+
 def test_claimed_held_chapter_is_not_fixed_again():
     dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2}}})
     p = plan(dirs=dirs, render={"002-lost-ship": {"status": "building", "chapters": {"2": ch("held", 1)}}},

@@ -1,14 +1,16 @@
 """Long-video render state: state/render-long/<NNN-slug>.json =
-{"chapters": {"<N>": {"status": "passed"|"held", "attempts": n, "reasons": [...], "updated": iso}},
+{"chapters": {"<N>": {"status": "passed"|"held", "attempts": n, "reasons": [...], "updated": iso}
+              | {"status": "retry", "infra": k, "attempts": n, "updated": iso}},
  "status": "building"|"assembling"|"queued"|"dropped", "assembling_since": iso (once assembling)}.
 Read by tools/accept_check.py (assembling / queued / dropped freeze the folder) and tools/today_long.py (a held chapter
 with attempts >= 2 drops the video; one whose code on main is newer than `updated` waits for its render).
 
 Usage:
-  python tools/render_long_state.py [--state-dir state] [--long-dir long] chapter ID N passed|held
+  python tools/render_long_state.py [--state-dir state] [--long-dir long] chapter ID N passed|held|retry
          [--reason TEXT ...] [--reasons-file F] [--out FILE]
-      record one chapter render (render-long.yml finish). A hold adds 1 to attempts and keeps the reasons; a pass keeps
-      the attempts count and clears the reasons. A video without status becomes `building`. When this pass makes every
+      record one chapter render (render-long.yml). A hold (QA gate fail, broken mix, plan rejection) adds 1 to
+      attempts and keeps the reasons; a pass keeps the attempts count and clears the reasons; a retry (infrastructure
+      failure) keeps attempts and counts `infra`, and the 3rd in a row is a hold (see set_chapter). A video without status becomes `building`. When this pass makes every
       chapter of long/<ID>/story.yml passed and the video is building, its status becomes `assembling` (Accept freezes
       it) and the result says assemble: true - the caller dispatches assemble-long.yml once the state is saved. Nothing
       is written when long/<ID>/story.yml is missing (the hand-made sample, or a dropped video) or the video is no longer
@@ -34,7 +36,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ID_RE = re.compile(r"\d{3}-[a-z0-9-]{3,50}", re.ASCII)       # same as accept_check's long folder ids
 CH_RE = re.compile(r"[1-9]\d?", re.ASCII)
-CHAPTER_STATUSES = ("passed", "held")
+CHAPTER_STATUSES = ("passed", "held", "retry")
+INFRA_LIMIT = 3                         # infrastructure failures in a row that hold the chapter after all
+INFRA_REASON = "render failed 3 times for infrastructure reasons (see the render-long runs)"
 BUILDING = (None, "building")
 FIX_ATTEMPTS = 2                        # today_long.FIX_ATTEMPTS: a chapter held twice drops the video, never re-rendered
 SWEEP_CAP = 6                           # chapter dispatches per sweep
@@ -90,7 +94,11 @@ def save(state_dir, vid, st):
 
 
 def set_chapter(st, n, status, reasons=(), now=None):
-    """a new state from `st` (None = no state yet) with chapter n passed or held; pure"""
+    """a new state from `st` (None = no state yet) with chapter n's result; pure. passed / held are content verdicts
+    (held: attempts + 1 and the reasons; passed keeps attempts). retry is an infrastructure failure (a chunk job or
+    finish crashed with no gate verdict): {"status": "retry", "infra": k, "attempts": unchanged, "updated"}, k counting
+    the infrastructure failures since the last content verdict; the INFRA_LIMIT-th one holds the chapter instead
+    (attempts + 1, INFRA_REASON), so a chapter that only ever crashes the renderer still reaches the writer."""
     if status not in CHAPTER_STATUSES:
         raise ValueError(f"status must be one of {CHAPTER_STATUSES}, not {status!r}")
     if not CH_RE.fullmatch(str(n)):
@@ -102,9 +110,20 @@ def set_chapter(st, n, status, reasons=(), now=None):
         attempts = int(prev.get("attempts", 0))
     except (TypeError, ValueError):
         attempts = 0
-    attempts += 1 if status == "held" else 0
-    chapters[str(n)] = {"status": status, "attempts": attempts, "reasons": list(reasons) if status == "held" else [],
-                        "updated": _iso(_now(now))}
+    if status == "retry":
+        try:
+            infra = int(prev.get("infra", 0)) if prev.get("status") == "retry" else 0
+        except (TypeError, ValueError):
+            infra = 0
+        infra += 1
+        if infra < INFRA_LIMIT:
+            chapters[str(n)] = {"status": "retry", "infra": infra, "attempts": attempts, "updated": _iso(_now(now))}
+        else:
+            status, reasons = "held", [INFRA_REASON]
+    if status != "retry":
+        attempts += 1 if status == "held" else 0
+        chapters[str(n)] = {"status": status, "attempts": attempts,
+                            "reasons": list(reasons) if status == "held" else [], "updated": _iso(_now(now))}
     st["chapters"] = dict(sorted(chapters.items(), key=lambda kv: int(kv[0]) if CH_RE.fullmatch(kv[0]) else 999))
     if st.get("status") is None:
         st["status"] = "building"
@@ -167,7 +186,8 @@ def sweep_plan(long_dirs, render_long, posted_long, code_times, runs, assemble_r
     re-dispatch); queue_long_names: the queue-long asset names (None when unreadable: no assembly re-dispatch).
     A chapter is dispatched when its video is in progress (story.yml, not posted, status missing or building), it is in
     story.yml and coded (ch<N>/Video.tsx), no render-long run for it is queued or running, and it has no state entry,
-    or it is held (fewer than FIX_ATTEMPTS) and its newest first-parent commit on main is later than the hold."""
+    it is `retry` (an infrastructure failure), or it is held (fewer than FIX_ATTEMPTS) and its newest first-parent
+    commit on main is later than the hold."""
     now = _now(now)
     posted_long = set(posted_long)
     titles = _active_titles(runs)
@@ -201,7 +221,7 @@ def sweep_plan(long_dirs, render_long, posted_long, code_times, runs, assemble_r
             if n not in coded or RUN_TITLE.format(f"{fid}/ch{n}") in titles:
                 continue
             c = chs.get(str(n))
-            if c is None:
+            if c is None or (isinstance(c, dict) and c.get("status") == "retry"):
                 due = True
             elif isinstance(c, dict) and c.get("status") == "held":
                 try:
