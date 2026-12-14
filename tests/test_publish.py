@@ -85,14 +85,15 @@ def env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(youtube, "publish", fake_publish)
     monkeypatch.setattr(youtube, "check_connection", lambda cfg: "Orange Juice Productions")
-    st = FakeStore()
-    monkeypatch.setattr(publish, "get_store", lambda: st)
+    st, long_st = FakeStore(), FakeStore()
+    monkeypatch.setattr(publish, "get_store", lambda tag=None: long_st if tag == store.LONG_TAG else st)
+    monkeypatch.setattr(common, "LONG", tmp_path / "long")
 
     class E:
         pass
 
     e = E()
-    e.state, e.store, e.calls, e.tmp = state, st, calls, tmp_path
+    e.state, e.store, e.long_store, e.calls, e.tmp = state, st, long_st, calls, tmp_path
     e.at = lambda dt: monkeypatch.setattr(common, "now", lambda: dt.astimezone(timezone.utc))
     e.run = lambda cfg=None, dry=False: publish.run_youtube(cfg or base_cfg(), st, str(tmp_path / "dl"), dry)
     e.posted = lambda: sorted(p.stem for p in (state / "posted").glob("*.json"))
@@ -484,6 +485,39 @@ def test_report_counts_queue_held_and_days_left(env, capsys):
     out = capsys.readouterr().out
     assert "queued: 5" in out and "held: 1" in out and "2 days left" in out and "1 spare" in out
     assert "approved and queued: 2" in out
+
+
+def test_report_lists_the_long_queue_and_the_long_videos_being_made(env, capsys):
+    long_meta = {"title": "Long", "description": "Desc", "tags": ["a"]}
+    env.long_store.add("L002-big-fire", long_meta)
+    env.long_store.add("L001-gone", long_meta)
+    (env.state / "posted-long").mkdir()
+    (env.state / "posted-long" / "L001-gone.json").write_text(json.dumps({"id": "L001-gone"}))
+    story = {"title": "T", "kind": "mystery", "chapters": [{"n": n, "title": "x", "seconds": 100} for n in range(1, 7)]}
+    for fid in ("003-lost-ship", "004-new-one", "005-done-one", "006-gone-one"):
+        (env.tmp / "long" / fid).mkdir(parents=True)
+        (env.tmp / "long" / fid / "story.yml").write_text(yaml.safe_dump(story), encoding="utf-8")
+    (env.state / "render-long").mkdir()
+    (env.state / "render-long" / "003-lost-ship.json").write_text(json.dumps({"status": "building", "chapters": {
+        "1": {"status": "passed"}, "2": {"status": "passed"}, "3": {"status": "held", "attempts": 1},
+        "4": {"status": "retry"}}}))
+    (env.state / "render-long" / "005-done-one.json").write_text(json.dumps({"status": "queued", "chapters": {}}))
+    (env.state / "render-long" / "006-gone-one.json").write_text(json.dumps({"status": "dropped", "chapters": {}}))
+    assert publish.run_report(base_cfg(), env.store, str(env.tmp / "r"), long_store=env.long_store) == 0
+    out = capsys.readouterr().out
+    assert "long queued: 1" in out
+    assert "long in progress: 003-lost-ship (building): 2/6 chapters passed, 1 held, 1 retry" in out
+    assert "long in progress: 004-new-one (building): 0/6 chapters passed, 0 held, 0 retry" in out
+    assert "005-done-one" not in out and "006-gone-one" not in out
+
+
+def test_report_survives_an_unreadable_long_queue(env, capsys):
+    class Broken:
+        def names(self):
+            raise RuntimeError("HTTP 502")
+    assert publish.run_report(base_cfg(), env.store, str(env.tmp / "r"), long_store=Broken()) == 0
+    out = capsys.readouterr().out
+    assert "long queued: unknown" in out and "long in progress: none" in out
 
 
 def test_release_store_reads_never_create_the_release(monkeypatch):

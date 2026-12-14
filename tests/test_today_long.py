@@ -334,11 +334,20 @@ def test_a_parked_drop_still_claims_and_a_parked_start_still_counts_its_number(r
     _park(work, "claude/start-5", start)
     c = today_long.claims(work)
     assert c["drops"] == ["002-lost-ship"] and c["starts"] == [] and 5 in c["numbers"]
+    assert c["parked_drops"] == [["claude/drop-2", "002-lost-ship"]]       # tools/status.py alerts on these
+
+
+def test_a_live_drop_is_not_a_parked_drop(repos):
+    _, work = repos
+    _branch(work, "claude/drop-2", {}, delete=["long/002-lost-ship"])
+    c = today_long.claims(work)
+    assert c["drops"] == ["002-lost-ship"] and c["parked_drops"] == []
 
 
 def test_claims_with_no_branches_are_empty(repos):
     _, work = repos
-    assert today_long.claims(work) == {"chapters": {}, "starts": [], "drops": [], "numbers": [], "branches": []}
+    assert today_long.claims(work) == {"chapters": {}, "starts": [], "drops": [], "numbers": [], "branches": [],
+                                         "parked_drops": []}
 
 
 def test_claims_raise_when_origin_cannot_be_read(repos, tmp_path):

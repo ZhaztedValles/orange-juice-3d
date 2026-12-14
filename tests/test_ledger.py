@@ -338,6 +338,15 @@ def test_long_entry_kind_and_video_are_checked():
     assert ledger.problems([{**LONG, "status": "dropped", "reason": "x", "video": ""}], BANNED) == []
 
 
+def test_living_people_is_optional_and_for_long_entries_only():
+    assert ledger.problems([{**LONG, "living_people": []}], BANNED) == []
+    assert ledger.problems([{**LONG, "living_people": ["Will Smith", "Elon Musk"]}], BANNED) == []
+    for bad in ("Will Smith", [""], [" "], [1], [{"name": "Will Smith"}], None):
+        assert any("'living_people' must be a list of names" in p
+                   for p in ledger.problems([{**LONG, "living_people": bad}], BANNED)), bad
+    assert any("for long videos only" in p for p in ledger.problems([{**GOOD, "living_people": []}], BANNED))
+
+
 def test_long_only_kind_rejected_for_a_short():
     for kind in ("rise", "mystery", "disaster", "heist-or-con"):
         assert any("long videos only" in p for p in ledger.problems([{**GOOD, "kind": kind}], BANNED))

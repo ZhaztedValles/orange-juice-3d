@@ -2,7 +2,8 @@
 
   python autopilot/publish.py youtube [--dry-run]   # post the next queued Short if a slot is open
   python autopilot/publish.py cleanup               # delete the queue assets of ids that have a posted record
-  python autopilot/publish.py report                # queue depth, held count, days of videos left
+  python autopilot/publish.py report                # queue depth, held count, days of videos left; long queue
+                                                    # depth and the long videos being made (chapters passed/held/retry)
   python autopilot/publish.py youtube-long [--dry-run]   # post the next queued long video if a long slot is open
   python autopilot/publish.py cleanup-long               # same as cleanup, for the queue-long release
 
@@ -226,11 +227,11 @@ def run_youtube(cfg, store, tmp, dry, long=False):
     return 0
 
 
-def run_report(cfg, store, tmp):
+def run_report(cfg, store, tmp, long_store=None):
     if not _config_ok(cfg):
         return 1
     posted = common.load_posted()
-    items, _ = load_queue(store, tmp, cfg)
+    items, _ = load_queue(store, str(Path(tmp) / "shorts"), cfg)
     queued = [i for i in items if not i.template and i.id not in posted]
     held = sum(1 for s in common.load_render_states().values() if s.get("status") == "held")
     per_day = len(slot_cfg(cfg)[1])
@@ -240,10 +241,31 @@ def run_report(cfg, store, tmp):
              f"held: {held}",
              f"approved and queued: {sum(1 for i in queued if i.id in approved)}",
              f"{days} days left at {per_day}/day" + (f" (+ {spare} spare)" if spare else "")]
+    lines += long_report_lines(cfg, long_store, str(Path(tmp) / "long"))
     summary("Queue report\n" + "\n".join(lines))
     if days < 2:
         print(f"::warning::Less than 2 days of videos queued ({days} days left)")
     return 0
+
+
+def long_report_lines(cfg, long_store, tmp):
+    """the long-video lines of the report: queue-long depth and every long video being made (never raises)"""
+    lines = []
+    if long_store is not None:
+        try:
+            posted_long = common.load_posted(long=True)
+            items, _ = load_queue(long_store, tmp, cfg, long=True)
+            lines.append(f"long queued: {sum(1 for i in items if not i.template and i.id not in posted_long)}")
+        except Exception as e:  # noqa: BLE001 - the Shorts report must not fail on the long queue
+            print(f"::warning::cannot read the queue-long release: {e}")
+            lines.append("long queued: unknown (queue-long unreadable)")
+    try:
+        stories, states = common.load_long_videos()
+        made = common.long_progress(stories, states, common.load_posted(long=True))
+    except Exception as e:  # noqa: BLE001
+        return lines + [f"long in progress: unknown ({e})"]
+    lines += [f"long in progress: {common.long_progress_line(p)}" for p in made] or ["long in progress: none"]
+    return lines
 
 
 def main():
@@ -261,7 +283,7 @@ def main():
             return run_youtube(cfg, get_store(), tmp, a.dry_run)
         if a.mode == "youtube-long":
             return run_youtube(cfg, get_store(LONG_TAG), tmp, a.dry_run, long=True)
-        return run_report(cfg, get_store(), tmp)
+        return run_report(cfg, get_store(), tmp, long_store=get_store(LONG_TAG))
 
 
 if __name__ == "__main__":

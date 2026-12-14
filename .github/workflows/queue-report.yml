@@ -3,6 +3,9 @@
 #   "Orange Juice: queue low"      fewer than 2 days of videos queued
 #   "Orange Juice: writer silent"  no accepted writer branch on main for 36 hours
 #   "Orange Juice: videos held"    a video failed the render checks twice or more
+#   Long videos: "long queue empty" (nothing in queue-long a day after the last long post), "long chapter held
+#   twice", "long video held" (assembly failed; how to clear it is in the issue), "long drop parked".
+#   The run summary also lists the long queue and the long videos being made (chapters passed / held / retry).
 # 01:00 UTC = 09:00 Manila. Runs no video code: only the repo's own Python from main.
 name: queue-report
 

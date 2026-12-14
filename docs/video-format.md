@@ -106,6 +106,8 @@ extensions and size limits of a Short apply, plus 120 MB for the whole folder).
   `N. <url>` (numbers 1, 2, 3, ... without gaps, one `http(s)` URL per line; nothing else in that section).
 - **`meta.yml`**: `title` (<= 100), `description` (no timestamps such as `0:00` or `12:30`: assembly adds the chapter
   list), `tags` (3-12), `sources` (>= 2 distinct URLs), `living_people` (list of names, `[]` when none; required).
+  The video's ledger entry (`L<NNN>-<slug>` in `stories/ledger.yml`) lists the same people as plain names in its
+  own `living_people` (it may be left out only when there are none); `long_check` compares them.
 - **`shared/`**: `*.ts` / `*.tsx` modules every chapter may use, plus `README.md`. They import only engine modules
   (`../../../src/engine/<module>`), the packages a Short may use, and `./<file>` of `shared/` itself. They may not
   import a chapter or anything else.

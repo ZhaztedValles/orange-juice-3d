@@ -332,6 +332,36 @@ def _check_invisible_texts(texts):
     return out
 
 
+def _check_ledger_people(folder, people):
+    """the video's ledger entry (L<NNN>-<slug> in <repo>/stories/ledger.yml, when the folder sits in <repo>/long/ and
+    the entry exists) must list the same living people as meta.yml: `living_people` as plain names, compared folded (case, accents, spacing);
+    the key may be left out only when meta.yml names nobody. Accept checks that the entry exists."""
+    folder = Path(folder)
+    if folder.parent.name != "long":
+        return []
+    import ledger
+    try:
+        entries, _ = ledger.load(folder.parent.parent)
+    except ValueError as e:
+        return [f"stories/ledger.yml: {e}"]
+    entry = next((e for e in entries if isinstance(e, dict) and e.get("id") == f"L{folder.name}"), None)
+    if entry is None:
+        return []
+    def key(name):
+        return " ".join(fold(name).split())
+    want = {key(name) for name, _ in people}
+    if "living_people" not in entry:
+        return [] if not want else [f"stories/ledger.yml L{folder.name}: needs living_people {sorted(n for n, _ in people)} "
+                                    f"(the names of meta.yml living_people)"]
+    got = entry["living_people"]
+    if not (isinstance(got, list) and all(isinstance(x, str) for x in got)):
+        return [f"stories/ledger.yml L{folder.name}: living_people must be a list of names"]
+    if {key(x) for x in got} != want:
+        return [f"stories/ledger.yml L{folder.name}: living_people {got} must name the same people as meta.yml "
+                f"living_people {sorted(n for n, _ in people)}"]
+    return []
+
+
 def _check_people(chapters, people, sources, allow):
     """chapters: {n: ch dir}; every narration line naming a living person must end with `<!-- src a,b -->`.
     Returns (problems, {name: number of correctly marked lines naming them})"""
@@ -592,6 +622,8 @@ def problems(folder, stage="full"):
             texts.append((f"ch{n}/chapter.json title", cj.get("title")))
     out += _check_invisible_texts(texts)
     people = living_people(meta)
+    if isinstance(meta, dict) and isinstance(meta.get("living_people"), list):
+        out += _check_ledger_people(folder, people)
     if people and allow is not None:
         ps, good = _check_people(chdirs, people, sources, allow)
         out += ps

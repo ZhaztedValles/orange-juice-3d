@@ -48,7 +48,8 @@ cloud session. Nobody will answer questions, so follow these steps in order, lit
    `stories/banned.yml`. Never `src/engine` or anything else in `src/` (the registry is regenerated locally, never
    committed), `.github`, `config.yml`, `state/` (including `state/approved.yml`), `tools`, `audio`, `scripts`,
    `tests`, `public` or any other file. Never edit or delete `videos/000-bridge` (the engine template: it is never
-   posted). Accept rejects any other path.
+   posted). Accept rejects any other path. The Shorts writer never touches `long/` (long videos are made by another
+   routine that follows `LONG-WRITER.md`; Accept rejects a branch that touches both `videos/` and `long/`).
 4. **Voice, mix and captions are approved by the owner. Do not change them.** The voice is Kokoro `am_michael` at
    SPEED 1.2 through `tools/voice.py`; the engine adds one-word captions by itself.
 5. **Branch.** One branch per night: the `claude/...` branch this session was started on (the cloud session can only

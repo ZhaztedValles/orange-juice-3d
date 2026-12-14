@@ -385,8 +385,10 @@ def parked_at(git, ref):
 
 def claims(repo, base="HEAD", git=None, exclude=()):
     """{"chapters": {id: {n}}, "starts": [id], "drops": [id], "numbers": [long numbers on branches], "branches":
-    [names]} of the unmerged writer branches on origin other than `exclude`, diffed against `base` (see the module
-    doc for parked branches); raises (RuntimeError, OSError, subprocess errors) when they cannot be read.
+    [names], "parked_drops": [[branch, id]]} of the unmerged writer branches on origin other than `exclude`, diffed
+    against `base` (see the module doc for parked branches; parked_drops are the drops of branches Accept parked at
+    their current sha: they block the video until the branch is deleted or pushed again, tools/status.py alerts on
+    them); raises (RuntimeError, OSError, subprocess errors) when they cannot be read.
     `git(*args) -> stdout` runs git in `repo` (tests may pass their own)."""
     git = git or runner(repo)
     if git("rev-parse", "--is-shallow-repository").strip() == "true":
@@ -398,7 +400,7 @@ def claims(repo, base="HEAD", git=None, exclude=()):
         if accept_check.branch_ok(name) and re.fullmatch(r"[0-9a-f]{40}", sha) and name not in exclude:
             names.append(name)
     names.sort()
-    out = {"chapters": {}, "starts": [], "drops": [], "numbers": [], "branches": []}
+    out = {"chapters": {}, "starts": [], "drops": [], "numbers": [], "branches": [], "parked_drops": []}
     if not names:
         return out
     git("fetch", "-q", "--no-tags", "origin", *[f"+refs/heads/{n}:refs/remotes/origin/{n}" for n in names])
@@ -418,6 +420,7 @@ def claims(repo, base="HEAD", git=None, exclude=()):
         out["numbers"] += [int(lid[:3]) for lid in bc["ids"]]
         out["drops"] += bc["drops"]
         if parked.get(accept_check.slug(name)) == sha:
+            out["parked_drops"] += [[name, lid] for lid in bc["drops"]]
             continue            # parked at this sha: never merges until pushed again; only its drops and numbers count
         for lid, ns in bc["chapters"].items():
             out["chapters"].setdefault(lid, set()).update(ns)

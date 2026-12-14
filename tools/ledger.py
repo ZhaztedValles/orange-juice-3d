@@ -3,7 +3,7 @@
   python tools/ledger.py check "<claim>" --topics a,b,c   exit 0 prints `ok`; exit 1 prints why the claim can't be used
   python tools/ledger.py validate                          exit 0 (`ok`) or 1 with the problems in stories/*.yml
 
-stories/ledger.yml is a YAML list of entries (every key required except kind and category):
+stories/ledger.yml is a YAML list of entries (every key required except kind, category and living_people):
   id        Shorts: "<NNN>-<slug>" for a coded story, "idea-<slug>" for an idea that never got a video.
             Long videos: "L<NNN>-<slug>" (a separate number series; Shorts and long videos share this one ledger, so
             no story is ever repeated across them)
@@ -27,6 +27,9 @@ stories/ledger.yml is a YAML list of entries (every key required except kind and
             strange/obscurity minimums do not apply to them
   category  optional: one lower-case word or hyphenated phrase (history, science, survival, heist, mystery, nature,
             disaster, invention, sport, law, legend, what-if, ...), used to rotate topics
+  living_people  long videos only: the living people the video names, as plain names; the same people as its
+            meta.yml `living_people` (which may add aliases), checked by tools/long_check.py. Required (in practice)
+            when meta.yml names anyone; [] or left out when nobody
 The posted/held state is NOT here: it is read from state/, so the ledger never needs syncing.
 stories/banned.yml is a YAML list of {claim, keywords}: a claim is blocked when it contains ALL the keywords of an
 entry, or is worded very like the entry's claim.
@@ -58,7 +61,7 @@ LONG_VIDEO_RE = re.compile(r"long/(\d{3}-[a-z0-9-]{3,50})", re.ASCII)
 TOPIC_RE = re.compile(r"[a-z0-9]+(?:[ -][a-z0-9]+)*", re.ASCII)
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 KEYS = ("id", "claim", "topics", "sources", "scores", "status", "reason", "video", "date")
-OPTIONAL_KEYS = ("kind", "category")
+OPTIONAL_KEYS = ("kind", "category", "living_people")
 KINDS = ("true", "legend", "what-if", "how-it-works", "countdown", "news", "true-crime", "puzzle")
 # the kinds of a long video, in rotation order; rise, mystery, disaster and heist-or-con exist for long videos only
 LONG_KINDS = ("rise", "mystery", "disaster", "true-crime", "what-if", "heist-or-con", "how-it-works")
@@ -224,6 +227,12 @@ def _entry_problems(e):
                         f"must be one of {', '.join(KINDS)}")
         else:
             errs.append(f"{label}: 'kind' must be one of {', '.join(KINDS)}")
+    if "living_people" in e:
+        lp = e["living_people"]
+        if not long:
+            errs.append(f"{label}: 'living_people' is for long videos only (id L<NNN>-<slug>)")
+        elif not (isinstance(lp, list) and all(isinstance(x, str) and x.strip() for x in lp)):
+            errs.append(f"{label}: 'living_people' must be a list of names ([] when none)")
     if "category" in e and not (isinstance(e["category"], str) and CATEGORY_RE.fullmatch(e["category"])):
         errs.append(f"{label}: 'category' must be one lower-case word or hyphenated phrase")
     if "id" in e and not (isinstance(e["id"], str) and (ID_RE.fullmatch(e["id"]) or LONG_ID_RE.fullmatch(e["id"]))):

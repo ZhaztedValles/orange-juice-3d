@@ -644,3 +644,43 @@ def test_non_latin_letter_matrix(v, word):
 def test_non_ascii_path_is_fine_only_the_host_must_be_ascii():
     import video_check
     assert video_check._url_ok("https://en.wikipedia.org/wiki/\u0416")       # only hosts must be ASCII
+
+
+# ---------------------------------------------------------------- the ledger entry lists the same living people
+
+def _ledger(v, **entry):
+    """write <repo>/stories/ledger.yml (v sits in <repo>/long/) with the video's entry plus `entry` keys"""
+    e = {"id": f"L{v.name}", "claim": "c", "topics": ["t"], "sources": [], "scores": {}, "status": "coded",
+         "reason": "", "video": f"long/{v.name}", "date": "2026-12-14", "kind": "rise", **entry}
+    path = v.parent.parent / "stories" / "ledger.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump([e], sort_keys=False), encoding="utf-8")
+
+
+def test_ledger_living_people_must_match_meta(v):
+    people_setup(v, [{"name": "Napoleon Bonaparte", "aliases": ["Bonaparte"]}])
+    _ledger(v, living_people=["Napoleon Bonaparte"])
+    assert probs(v) == []
+    _ledger(v, living_people=["napoleon  bonaparte "])          # compared folded, like the narration
+    assert probs(v) == []
+    _ledger(v, living_people=[])
+    assert has(v, "stories/ledger.yml", "same people as meta.yml")
+    _ledger(v, living_people=["Napoleon Bonaparte", "Joachim Murat"])
+    assert has(v, "stories/ledger.yml", "same people as meta.yml")
+    _ledger(v, living_people="Napoleon Bonaparte")
+    assert has(v, "stories/ledger.yml", "must be a list of names")
+
+
+def test_ledger_living_people_may_be_left_out_only_when_nobody_is_named(v):
+    _ledger(v)                                                  # meta.yml living_people: [] (as L001)
+    assert probs(v) == []
+    people_setup(v, ["Napoleon Bonaparte"])
+    assert has(v, "stories/ledger.yml", "needs living_people")
+    assert has(v, "needs living_people", stage="start")         # every stage
+
+
+def test_no_ledger_entry_or_no_ledger_is_not_long_checks_business(v):
+    people_setup(v, ["Napoleon Bonaparte"])
+    assert probs(v) == []                                       # no stories/ledger.yml next to long/
+    _ledger(v, id="L999-other", video="long/999-other")
+    assert probs(v) == []                                       # Accept requires the entry; long_check only compares

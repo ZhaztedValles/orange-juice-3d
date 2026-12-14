@@ -2,6 +2,7 @@
 
 The videos are written every night by a scheduled Claude Code routine on the owner's personal Claude account.
 If it is ever deleted, recreate it with exactly these values.
+The long videos have their own routine, "Orange Juice long writer": see [`LONG-WRITER-SETUP.md`](LONG-WRITER-SETUP.md).
 
 | Setting | Value |
 |---|---|

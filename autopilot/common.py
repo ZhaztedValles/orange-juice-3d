@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config.yml"
 STATE = ROOT / "state"
 VIDEOS = ROOT / "videos"
+LONG = ROOT / "long"
 TEMPLATE_IDS = ("000-bridge",)      # the template is never queued or posted, whatever its files say
 # Queue files are <id>.mp4 + <id>.yml; the id is the video folder name (same pattern as tools/video_check.py)
 ID_RE = re.compile(r"\d{3}-[a-z0-9-]{3,50}")
@@ -104,6 +105,57 @@ def load_approved():
 def load_render_states():
     d = STATE / "render"
     return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(d.glob("*.json"))} if d.is_dir() else {}
+
+
+# ---------------------------------------------------------------- long videos in the making (reports only)
+LONG_SHOWN = (None, "building", "assembling", "held")     # queued ones are counted in the queue; dropped ones are gone
+
+
+def load_long_videos():
+    """({folder id: story.yml mapping} of the long/<NNN-slug>/ folders with a readable story.yml,
+    {folder id: state/render-long JSON, None when unreadable})"""
+    stories, states = {}, {}
+    for d in sorted(LONG.iterdir()) if LONG.is_dir() else []:
+        f = d / "story.yml"
+        if d.is_dir() and ID_RE.fullmatch(d.name) and f.is_file():
+            try:
+                story = yaml.safe_load(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 - a report never fails on one bad file
+                continue
+            if isinstance(story, dict):
+                stories[d.name] = story
+    sd = STATE / "render-long"
+    for f in sorted(sd.glob("*.json")) if sd.is_dir() else []:
+        try:
+            states[f.stem] = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            states[f.stem] = None
+    return stories, states
+
+
+def long_progress(stories, states, posted_long=()):
+    """[{id, status, chapters, passed, held, retry}] of the long videos being made: a story.yml on main, not posted
+    (`posted: true` or a state/posted-long/L<id> record), render-long status missing, building, assembling or held.
+    Pure."""
+    out = []
+    for fid in sorted(stories):
+        story = stories[fid]
+        st = states.get(fid)
+        status = st.get("status") if isinstance(st, dict) else None
+        if story.get("posted") is True or f"L{fid}" in set(posted_long) or status not in LONG_SHOWN:
+            continue
+        chs = (st.get("chapters") if isinstance(st, dict) else None) or {}
+        count = {s: sum(1 for c in chs.values() if isinstance(c, dict) and c.get("status") == s)
+                 for s in ("passed", "held", "retry")}
+        n = len(story.get("chapters") or []) if isinstance(story.get("chapters"), list) else 0
+        out.append({"id": fid, "status": status or "building", "chapters": n, **count})
+    return out
+
+
+def long_progress_line(p):
+    """'002-big-fire (building): 3/6 chapters passed, 1 held, 0 retry' """
+    return (f"{p['id']} ({p['status']}): {p['passed']}/{p['chapters']} chapters passed, {p['held']} held, "
+            f"{p['retry']} retry")
 
 
 def is_template(vid, meta=None):
