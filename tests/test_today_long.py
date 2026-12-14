@@ -59,8 +59,8 @@ def test_posted_napoleon_is_never_in_progress():
 
 def test_held_chapter_is_fixed_first():
     dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2}}})
-    p = plan(dirs=dirs, render={"002-lost-ship": {"status": "building",
-                                                  "chapters": {"1": ch("passed", 0), "2": ch("held", 1)}}})
+    p = plan(dirs=dirs, slot=1, render={"002-lost-ship": {"status": "building",
+                                                          "chapters": {"1": ch("passed", 0), "2": ch("held", 1)}}})
     assert (p["action"], p["id"], p["chapter"], p["kind"]) == ("fix", "002-lost-ship", 2, "mystery")
     assert p["reasons"] == ["too dark"] and "long/002-lost-ship/ch2/" in p["steps"]
 
@@ -98,17 +98,19 @@ def test_claimed_held_chapter_is_not_fixed_again():
 
 def test_lowest_uncoded_unclaimed_chapter_is_coded():
     dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1}}})
-    p = plan(dirs=dirs)
+    p = plan(dirs=dirs, slot=1)
     assert (p["action"], p["id"], p["chapter"]) == ("code", "002-lost-ship", 2)
     assert "long/002-lost-ship/ch2/Video.tsx" in p["steps"] and "--stage chapter:2" in p["steps"]
-    p = plan(dirs=dirs, claims={"chapters": {"002-lost-ship": {2, 3}}})
+    p = plan(dirs=dirs, claims={"chapters": {"002-lost-ship": {2, 3}}}, slot=1)
     assert (p["action"], p["chapter"]) == ("code", 4)
+    p = plan(dirs=dirs, claims={"chapters": {"002-lost-ship": {2}}}, slot=0)
+    assert (p["action"], p["chapter"]) == ("code", 3)
 
 
 def test_older_video_comes_first():
     dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3}},
                         "003-big-fire": {"story": story("disaster"), "coded": set()}})
-    p = plan(dirs=dirs)
+    p = plan(dirs=dirs, slot=1)
     assert (p["id"], p["chapter"]) == ("002-lost-ship", 4)
 
 
@@ -206,8 +208,8 @@ def test_a_video_being_dropped_on_a_branch_is_skipped():
 
 def test_summary_names_action_id_chapter_kind_number_and_steps():
     dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1}}})
-    s = today_long.summary(plan(dirs=dirs))
-    for words in ("action: code", "id: 002-lost-ship", "chapter: 2", "kind: mystery", "next long number: 003",
+    s = today_long.summary(plan(dirs=dirs, slot=1))
+    for words in ("action: code", "slot: 1", "id: 002-lost-ship", "chapter: 2", "kind: mystery", "next long number: 003",
                   "next steps: Code chapter 2"):
         assert words in s
 
@@ -217,9 +219,9 @@ def test_a_merged_fix_waiting_for_its_render_is_not_fixed_again():
     render = {"002-lost-ship": {"status": "building", "chapters": {"2": ch("held", 1, RECENT)}}}
     newer = {"002-lost-ship": {2: (NOW - timedelta(hours=1)).isoformat()}}
     older = {"002-lost-ship": {2: (NOW - timedelta(hours=5)).isoformat()}}
-    p = today_long.plan(dirs, render, [], {"L001-napoleon-rise"}, {}, NOW, code_times=newer)
-    assert p["action"] == "start"
-    p = today_long.plan(dirs, render, [], {"L001-napoleon-rise"}, {}, NOW, code_times=older)
+    p = today_long.plan(dirs, render, [], {"L001-napoleon-rise"}, {}, NOW, code_times=newer, slot=1)
+    assert p["action"] == "none"
+    p = today_long.plan(dirs, render, [], {"L001-napoleon-rise"}, {}, NOW, code_times=older, slot=1)
     assert (p["action"], p["chapter"]) == ("fix", 2)
 
 
@@ -237,7 +239,7 @@ def test_a_claimed_drop_falls_through_to_other_videos():
                         "003-big-fire": {"story": story("disaster"), "coded": {1}}})
     render = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 2)}}}
     p = plan(dirs=dirs, render=render, claims={"drops": ["002-lost-ship"]})
-    assert (p["action"], p["id"], p["chapter"]) == ("code", "003-big-fire", 2)
+    assert (p["action"], p["id"], p["chapter"]) == ("code", "003-big-fire", 3)
 
 
 def test_a_drop_waits_while_an_open_branch_claims_one_of_its_chapters():
@@ -246,7 +248,7 @@ def test_a_drop_waits_while_an_open_branch_claims_one_of_its_chapters():
                         "003-big-fire": {"story": story("disaster"), "coded": {1}}})
     render = {"002-lost-ship": {"status": "building", "chapters": {"2": ch("held", 2)}}}
     p = plan(dirs=dirs, render=render, claims={"chapters": {"002-lost-ship": {3}}})
-    assert (p["action"], p["id"], p["chapter"]) == ("code", "003-big-fire", 2)     # other work; no fix or code of 002
+    assert (p["action"], p["id"], p["chapter"]) == ("code", "003-big-fire", 3)     # other work; no fix or code of 002
     p = plan(dirs=dirs, render=render)
     assert (p["action"], p["id"]) == ("drop", "002-lost-ship")                    # once the branch is gone
 
@@ -268,31 +270,35 @@ def test_slot_of_alternates_every_two_utc_hours():
         plan(slot=2)
 
 
-def test_slots_code_different_chapters_of_one_video():
-    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1}}})
+def test_slots_code_chapters_of_their_own_parity():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=6), "coded": set()}})
     a, b = plan(dirs=dirs, slot=0), plan(dirs=dirs, slot=1)
-    assert (a["action"], a["chapter"], a["slot"]) == ("code", 2, 0)
-    assert (b["action"], b["chapter"], b["slot"]) == ("code", 3, 1)
+    assert (a["action"], a["chapter"], a["slot"]) == ("code", 1, 0)
+    assert (b["action"], b["chapter"], b["slot"]) == ("code", 2, 1)
     assert "slot: 1" in today_long.summary(b)
-
-
-def test_slot_1_codes_the_lowest_of_a_second_video():
+    # the first video in order wins within a parity; a second video's chapters come after
     dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3}},
-                        "003-big-fire": {"story": story("disaster"), "coded": {1}}})
-    a, b = plan(dirs=dirs, slot=0), plan(dirs=dirs, slot=1)
-    assert (a["id"], a["chapter"]) == ("002-lost-ship", 4)
-    assert (b["id"], b["chapter"]) == ("003-big-fire", 2)
+                        "003-big-fire": {"story": story("disaster"), "coded": set()}})
+    assert (plan(dirs=dirs, slot=0)["id"], plan(dirs=dirs, slot=0)["chapter"]) == ("003-big-fire", 1)
+    assert (plan(dirs=dirs, slot=1)["id"], plan(dirs=dirs, slot=1)["chapter"]) == ("002-lost-ship", 4)
 
 
-def test_slot_1_with_one_chapter_left():
-    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3}}})
-    b = plan(dirs=dirs, slot=1)
-    assert (b["action"], b["chapter"]) == ("code", 4)
-    # the only chapter left is the story's first: slot 1 leaves it to slot 0, and never starts
-    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {2, 3, 4}}})
-    assert (plan(dirs=dirs, slot=0)["action"], plan(dirs=dirs, slot=0)["chapter"]) == ("code", 1)
-    b = plan(dirs=dirs, slot=1)
-    assert b["action"] == "none" and "never starts" in b["reason"]
+def test_no_chapter_of_its_parity_takes_the_highest_of_the_other_when_three_are_left():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=6), "coded": {1, 3, 5}}})
+    p = plan(dirs=dirs, slot=0)
+    assert (p["action"], p["chapter"]) == ("code", 6) and "highest of the other parity" in p["reason"]
+    # 2 left of the other parity: the previous run (the other slot) is on the lower, the next one takes the higher
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=6), "coded": {1, 2, 3, 5}}})
+    p = plan(dirs=dirs, slot=0, queue=["L009-x.mp4", "L010-y.mp4"])
+    assert p["action"] == "none"
+    p = plan(dirs=dirs, slot=1)
+    assert (p["action"], p["chapter"]) == ("code", 4)
+    # the story's first chapter gets no special case
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=5), "coded": {2, 3, 4}}})
+    assert plan(dirs=dirs, slot=1)["action"] == "none"
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=6), "coded": {2, 4, 6}}})
+    p = plan(dirs=dirs, slot=1)
+    assert (p["action"], p["chapter"]) == ("code", 5)
 
 
 def test_slot_1_never_starts_or_drops():
@@ -305,16 +311,58 @@ def test_slot_1_never_starts_or_drops():
     assert plan(dirs=dirs, render=render, slot=1)["action"] == "none"
 
 
-def test_slots_fix_different_chapters():
+def test_slots_fix_chapters_of_their_own_parity():
     dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3}}})
-    two = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 1), "3": ch("held", 1)}}}
+    two = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 1), "2": ch("held", 1)}}}
     a, b = plan(dirs=dirs, render=two, slot=0), plan(dirs=dirs, render=two, slot=1)
     assert (a["action"], a["chapter"]) == ("fix", 1)
-    assert (b["action"], b["chapter"]) == ("fix", 3)
+    assert (b["action"], b["chapter"]) == ("fix", 2)
+    odd = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 1), "3": ch("held", 1)}}}
+    a, b = plan(dirs=dirs, render=odd, slot=0), plan(dirs=dirs, render=odd, slot=1)
+    assert (a["action"], a["chapter"]) == ("fix", 1)
+    assert (b["action"], b["chapter"]) == ("code", 4)       # none of its parity, only 2 of the other: code
     one = {"002-lost-ship": {"status": "building", "chapters": {"3": ch("held", 1)}}}
     a, b = plan(dirs=dirs, render=one, slot=0), plan(dirs=dirs, render=one, slot=1)
     assert (a["action"], a["chapter"]) == ("fix", 3)
-    assert (b["action"], b["chapter"]) == ("code", 4)       # only one fixable: slot 1 codes instead
+    assert (b["action"], b["chapter"]) == ("code", 4)       # only one of the other parity: slot 1 codes instead
+
+
+def _simulate(dirs, render, n_runs=16):
+    """runs plan every 2 h (alternating slots) and push 2.5 h later, after the next run has planned; claims of pushed
+    runs stand in for their merged work. Returns the targets ((id, chapter) or None) in order; asserts that no run
+    takes the chapter the previous, unpushed run is working on, or one already pushed."""
+    runs = []                               # (push time h, target)
+    for k in range(n_runs):
+        t = 2 * k
+        pushed = {r[1] for r in runs if r[1] and r[0] <= t}
+        claims = {}
+        for fid, n in pushed:
+            claims.setdefault(fid, set()).add(n)
+        slot = today_long.slot_of(datetime(2026, 12, 14, tzinfo=timezone.utc) + timedelta(hours=t))
+        p = plan(dirs=dirs, render=render, claims={"chapters": claims}, slot=slot, queue=["L008-a.mp4", "L009-b.mp4"])
+        target = (p["id"], p["chapter"]) if p["action"] in ("code", "fix") else None
+        if runs and target:
+            assert target != runs[-1][1], f"run {k} at {t} h (slot {slot}) takes the previous run's {target}"
+        assert target not in pushed
+        runs.append((t + 2.5, target))
+    return [r[1] for r in runs]
+
+
+def test_consecutive_runs_never_take_the_previous_runs_chapter():
+    # one fresh video
+    got = [x for x in _simulate(base_dirs(**{"002-lost-ship": {"story": story(n=6), "coded": set()}}), {}) if x]
+    assert sorted(got) == [("002-lost-ship", n) for n in range(1, 7)]           # each chapter once
+    # two videos, two held chapters to fix and chapters to code
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=6), "coded": set()},
+                        "003-big-fire": {"story": story("disaster", 5), "coded": {1, 2, 4}}})
+    render = {"003-big-fire": {"status": "building",
+                               "chapters": {"1": ch("passed", 0), "2": ch("held", 1), "4": ch("held", 1)}}}
+    got = [x for x in _simulate(dirs, render) if x]
+    assert sorted(got) == sorted({("002-lost-ship", n) for n in range(1, 7)} | {("003-big-fire", n) for n in (2, 3, 4, 5)})
+    # a video with only odd chapters left: the other slot's fallback (3 or more left) is exercised
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=8), "coded": {2, 4, 6, 8}}})
+    got = _simulate(dirs, {}, 8)
+    assert sorted(x for x in got if x) == [("002-lost-ship", n) for n in (1, 3, 5, 7)]
 
 
 def test_paused_plans_nothing():
@@ -475,7 +523,7 @@ def test_main_plans_from_head_of_a_repo(repos, monkeypatch, capsys):
     assert (p["action"], p["id"], p["chapter"], p["number"], p["slot"]) == ("code", "002-lost-ship", 3, 4, 0)
     assert today_long.main(["--json", "--slot", "1"], repo=work) == 0
     p = json.loads(capsys.readouterr().out)
-    assert (p["action"], p["chapter"], p["slot"]) == ("code", 3, 1)     # one chapter left, not ch1: the fallback
+    assert (p["action"], p["chapter"], p["slot"]) == ("none", None, 1)   # only ch3 is left: slot 0's
     _write(work / "config.yml", "paused: true\n")
     _git(work, "add", "-A")
     _git(work, "commit", "-q", "-m", "pause")

@@ -19,9 +19,9 @@ exactly these values.
 Create it at claude.ai/code → **Routines** → **New routine** → fill in the values above → **Create**.
 
 Runs can overlap (a run may take up to 2.5 hours). That is expected: `tools/today_long.py` reads the open writer
-branches and gives consecutive runs different "slots" (from the UTC hour; only slot 0 starts or drops a video), so two
-runs do not take the same job, and `--still-mine` stops the second one if they ever do. A run with nothing to do stops
-at once without a branch.
+branches and gives consecutive runs different "slots" (from the UTC hour): slot 0 takes the odd chapters and alone
+starts or drops a video, slot 1 takes the even chapters, so two runs do not take the same job, and `--still-mine`
+stops the second one if they ever do. A run with nothing to do stops at once without a branch.
 
 ## The daily post: cron-job.org "Orange Juice long post"
 
@@ -103,6 +103,8 @@ the pencil icon, commit to `main`). It looks like:
     toward the 2 videos the routine keeps going. (You may also set its ledger entry in `stories/ledger.yml` to
     `status: dropped` with a `reason`; the routine never reuses its number either way.)
   Held videos count toward that limit of 2, so 2 held videos stop new long videos until you clear one.
+- **To re-render a chapter whose code has not changed**, delete that chapter's entry under `chapters` first: a render
+  of unchanged code (a bare `render-long` dispatch) records nothing, because a verdict for the same code is kept.
 - **A held chapter** (`"status": "held"` inside `chapters`) needs nothing: the routine fixes it once, then drops the
   video if it fails again. To give the whole video up sooner, set the top-level `"status": "dropped"`.
 

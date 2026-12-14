@@ -69,12 +69,12 @@ Shell variables may not survive between your commands, so the date, the start ti
    `{action, id, chapter, kind, number, reason, slot, steps}` (+ `reasons` for a held chapter). Runs overlap (a run
    starts every 2 hours and may take 2.5), and your branch is seen by other runs only once it is pushed, so the plan
    also uses a **slot** from the clock (`(UTC hour // 2) % 2`, 0 or 1): consecutive runs get different slots and pick
-   different jobs. Slot 0 may drop and start, fixes the first fixable chapter and codes the lowest free chapter; slot 1
-   never drops or starts, fixes the second fixable chapter and codes another chapter (the second-lowest free one, or
-   one of a second video). Just follow the plan; `--still-mine` (section 9) still has the last word. Never pass
-   `--slot` and never set `OJ_LOCAL_QUEUE`. If the exit is not 0, the output is not JSON, or `action` is `none`,
-   stop: create no commit, push nothing, and finish with the `reason`. Otherwise this is your job for the whole run;
-   `steps` repeats it in one sentence. The actions:
+   different jobs. Slot 0 takes odd chapters (1, 3, 5...) and alone may drop and start; slot 1 takes even chapters (2,
+   4, 6...) and never drops or starts. Only when none of its own parity is left does a slot take the highest chapter
+   of the other parity (when at least 3 are left). Just follow the plan; `--still-mine` (section 9) still has the
+   last word. Never pass `--slot` and never set `OJ_LOCAL_QUEUE`. If the exit is not 0, the output is not JSON, or
+   `action` is `none`, stop: create no commit, push nothing, and finish with the `reason`. Otherwise this is your job
+   for the whole run; `steps` repeats it in one sentence. The actions:
    - `drop`: a video whose chapter was held twice (or held for 3 days with no fix), with no open branch working on
      any of its chapters. Section 8.
    - `fix`: chapter `chapter` of `long/<id>` failed its render checks once (`reasons`). Section 7.

@@ -441,3 +441,9 @@ def test_a_repeated_key_is_invalid_yaml():
     assert "status: dropped" in text
     with pytest.raises(ValueError, match="duplicate key 'status'"):
         ledger.parse_list(text, "ledger.yml")
+
+
+def test_an_unhashable_key_is_invalid_yaml_not_a_crash():
+    for text in ("- {[a, b]: 1}\n", "- ? {x: 1}\n  : 2\n"):
+        with pytest.raises(ValueError, match="not valid YAML"):
+            ledger.parse_list(text, "ledger.yml")

@@ -139,9 +139,12 @@ def _strict_mapping(loader, node, deep=False):
     seen = set()
     for key_node, _ in node.value:
         key = loader.construct_object(key_node, deep=deep)
-        if key in seen:
-            raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
-        seen.add(key)
+        try:
+            if key in seen:
+                raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
+            seen.add(key)
+        except TypeError as e:          # an unhashable key ({[a]: 1}, {{a: 1}: 2}): invalid YAML, not a crash
+            raise yaml.constructor.ConstructorError(None, None, f"unhashable key ({e})", key_node.start_mark) from e
     return loader.construct_mapping(node, deep)
 
 

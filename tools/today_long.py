@@ -21,14 +21,15 @@ Usage:
 
 Slots (a run starts every 2 h and takes up to 2.5 h, so a run overlaps only the one before it, and a branch is seen as
 a claim only once it is pushed): slot = (UTC hour // 2) % 2 when the plan is made, so two consecutive runs get
-different slots, and each slot takes a different target from the same data:
-  slot 0  may drop and start; fix takes the FIRST fixable chapter, code the LOWEST unclaimed chapter.
-  slot 1  never drops and never starts; fix takes the SECOND fixable chapter (with only one, slot 1 codes instead);
-          code takes the second-lowest unclaimed chapter of the first video in progress that has one, else the lowest
-          of a second such video, else - exactly one chapter left unclaimed in all - that chapter, unless it is the
-          story's first chapter. Nothing of that: `none`.
-The aim is that two consecutive runs never pick the same target. When they still do (the one-chapter-left fallback,
-or a start time that drifts across the 2-hour boundary), --still-mine stops the one that pushes second.
+different slots. They split the chapters by parity:
+  slot 0  odd chapters (1, 3, 5...); it alone may drop and start.
+  slot 1  even chapters (2, 4, 6...); it never drops or starts.
+For a fix and for a code alike, a slot takes the first chapter of its parity (lowest folder, then lowest chapter).
+Only when none of its parity is left does it take the HIGHEST chapter of the other parity, and only when at least 3 of
+those are left: the previous run (the other slot) is on the lowest of them, unpushed, and the next run (the other slot
+again) takes the lowest left once that one is pushed, so with 3 neither can be on the highest. So two consecutive runs
+do not pick the same chapter. --still-mine stays the final guard (for a start time that drifts
+across the 2-hour boundary, or a chapter newly held between two plans that shifts the fix order).
 
 The order (spec "What each long-writer run does"); within a step the lowest folder id, then the lowest chapter, wins:
   0. drop  (slot 0) a video in progress with a chapter held twice (attempts >= 2), or held and with no render and no
@@ -40,9 +41,10 @@ The order (spec "What each long-writer run does"); within a step the lowest fold
            skipped, and so is one while an open branch claims any of its chapters (that branch would change the folder
            under the drop; the drop happens on a later run); the plan goes on to the other videos. A video that must be
            dropped gets no more fixes or chapters, in either slot.
-  1. fix   a held chapter with fewer than 2 attempts, not claimed, and with no fix merged since it was held (the newest
-           commit touching long/<id>/ch<N>/ on main is not later than the chapter state's `updated`: until the
-           re-render writes the state, a merged fix is waiting for its render, not for another fix).
+  1. fix   a held chapter with fewer than 2 attempts, not claimed, and with no fix merged since it was held (the
+           newest commit touching long/<id>/ch<N>/ on main is not later than the chapter state's `updated`: until the
+           re-render writes the state, a merged fix is waiting for its render, not for another fix). Which one: see
+           Slots.
   2. code  a chapter without ch<N>/Video.tsx of a video in progress, not claimed (which one: see Slots).
   3. start (slot 0) fewer than 2 long videos queued or in progress, and no unmerged branch starting one: number = the
            highest long number on main, on the branches (parked ones too), in the ledger and in the posted markers + 1
@@ -92,6 +94,7 @@ CODED_RE = re.compile(r"ch([1-9]\d?)/Video\.tsx", re.ASCII)
 CH_KEY_RE = re.compile(r"[1-9]\d?", re.ASCII)
 IN_PROGRESS = (None, "building")
 SLOTS = (0, 1)
+FALLBACK_MIN = 3            # a slot takes the other parity's highest chapter only when at least this many are left
 NOT_ACTIVE = ("dropped",)
 ORIGIN_MAIN = "refs/remotes/origin/main"
 
@@ -248,36 +251,18 @@ def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, no
         if slot == 0 and not claimed.get(fid):
             return result("drop", why, kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
     progress = [fid for fid in progress if fid not in doomed]
-    # 1. fix: slot 0 takes the first fixable chapter, slot 1 the second (with only one, slot 1 codes instead)
+    # 1. fix and 2. code: by chapter parity (see the module doc, "Slots")
     fixable = [(fid, n, c) for fid in progress for n, c in _held(render_long_state.get(fid))
                if n not in claimed.get(fid, set()) and not _fix_merged(code_times, fid, n, c)]
-    if len(fixable) > slot:
-        fid, n, c = fixable[slot]
-        return result("fix", f"chapter {n} is held ({_attempts(c)} attempt(s)) and no open branch is fixing it"
-                             + (" (slot 1: the second fixable chapter)" if slot else ""),
+    if pick := _by_parity(fixable, slot):
+        (fid, n, c), note = pick
+        return result("fix", f"chapter {n} is held ({_attempts(c)} attempt(s)) and no open branch is fixing it{note}",
                       kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
-    # 2. code: slot 0 the lowest unclaimed chapter; slot 1 the second-lowest of the first video, else the lowest of a
-    # second video, else the lowest when it is the only one and not the story's first chapter
-    todo = []
-    for fid in progress:
-        info = long_dirs[fid]
-        chapters = _chapter_numbers(info["story"])
-        left = [n for n in chapters if n not in set(info.get("coded") or ()) and n not in claimed.get(fid, set())]
-        if left:
-            todo.append((fid, left, chapters))
-    target = None
-    if todo and slot == 0:
-        target = (todo[0][0], todo[0][1][0], "")
-    elif todo:
-        (fid, left, chapters), rest = todo[0], todo[1:]
-        if len(left) >= 2:
-            target = (fid, left[1], " (slot 1: the second-lowest unclaimed chapter)")
-        elif rest:
-            target = (rest[0][0], rest[0][1][0], " (slot 1: the lowest unclaimed chapter of the second video)")
-        elif left[0] != chapters[0]:
-            target = (fid, left[0], " (slot 1: the only unclaimed chapter)")
-    if target:
-        fid, n, note = target
+    todo = [(fid, n, None) for fid in progress
+            for n in _chapter_numbers(long_dirs[fid]["story"])
+            if n not in set(long_dirs[fid].get("coded") or ()) and n not in claimed.get(fid, set())]
+    if pick := _by_parity(todo, slot):
+        (fid, n, _), note = pick
         return result("code", f"chapter {n} has no Video.tsx on main and no open branch is coding it{note}",
                       kind_of(fid), fid, n)
     # 3. start (slot 0 only)
@@ -294,6 +279,19 @@ def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, no
         return result("start", f"{count} long video(s) queued or in progress (fewer than {MAX_ACTIVE})", next_kind)
     return result("none", f"nothing unclaimed to fix or code, and {count} long videos are queued or in progress",
                   next_kind)
+
+
+def _by_parity(items, slot):
+    """((fid, n, x), note) of this slot's pick from [(fid, n, x)] in plan order (lowest folder, then lowest chapter),
+    or None: the first item with (n - 1) % 2 == slot; when there is none, the LAST item of the other parity, but only
+    when at least FALLBACK_MIN of those are left (see the module doc, "Slots")"""
+    mine = [x for x in items if (x[1] - 1) % 2 == slot]
+    if mine:
+        return mine[0], f" (slot {slot}: {'odd' if slot == 0 else 'even'} chapters)"
+    other = [x for x in items if (x[1] - 1) % 2 != slot]
+    if len(other) >= FALLBACK_MIN:
+        return other[-1], f" (slot {slot}: none of its parity left, so the highest of the other parity)"
+    return None
 
 
 def slot_of(now=None):
