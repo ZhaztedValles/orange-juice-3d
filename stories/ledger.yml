@@ -652,3 +652,16 @@
   date: "2026-12-04"
   kind: "true"
   category: demolition
+- id: 050-thumbprint-billiard-balls
+  claim: "In June 1902 a burglar climbed through a freshly painted window of a house in Denmark Hill, London, and stole a set of billiard balls, and his thumbprint in the wet paint was matched by Detective Sergeant Charles Collins to the labourer Harry Jackson, who that September became the first person in Britain convicted on fingerprint evidence and was sentenced to seven years."
+  topics: [fingerprint, billiard-balls, denmark-hill, scotland-yard]
+  sources:
+    - https://en.wikipedia.org/wiki/Harry_Jackson_(criminal)
+    - https://www.oldbaileyonline.org/browse.jsp?div=t19020909-686
+  scores: {strange: 4, obscurity: 4, people: 4, visual: 4, provable: 4}
+  status: coded
+  reason: ""
+  video: 050-thumbprint-billiard-balls
+  date: "2026-12-14"
+  kind: "true-crime"
+  category: forensics
