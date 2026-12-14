@@ -92,10 +92,11 @@ def summary(p):
 
 
 PUBLIC_RELEASE = "https://api.github.com/repos/ZhaztedValles/orange-juice-3d/releases/tags/queue"
+PUBLIC_RELEASE_LONG = PUBLIC_RELEASE + "-long"      # the queue-long release (tools/today_long.py)
 
 
-def queue_names(store, fetch=None):
-    """Asset names of the queue release. The repo is public, so when `gh` is missing or not logged in (as in the
+def queue_names(store, fetch=None, url=PUBLIC_RELEASE):
+    """Asset names of the queue release (`url`: its public API address; PUBLIC_RELEASE_LONG for queue-long). The repo is public, so when `gh` is missing or not logged in (as in the
     writer's cloud session) the names are read from the public API without a token; a 404 is an empty queue."""
     try:
         return store.names()
@@ -110,7 +111,7 @@ def queue_names(store, fetch=None):
             with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read().decode("utf-8"))
     try:
-        data = fetch(PUBLIC_RELEASE)
+        data = fetch(url)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return []
