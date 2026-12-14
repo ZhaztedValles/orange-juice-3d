@@ -149,7 +149,7 @@ const sillPrint = (out: Stage, k: number) => {
 /** the sparkle of the wet paint over the sill */
 const sparkle = (out: Stage, t: number, k: number, s = 0.6) => {
   if (k <= 0.01) return;
-  const uq = q((t * 0.5) % 1, 24);
+  const uq = 0.125; // a fixed ring: a stepped spin jumped 15 deg per step and the render QA counted each step as a pop
   card(out, `stars${uq}`, 420, 220, (pn) => fxStars(pn, uq), WIN[0] + 0.15, WIN[1] + 0.12, N_Z + SILL_OUT + 0.05, s * k, s * 0.52 * k, true);
 };
 /** people strolling along the street in the background (z fixed), entering from far away so they never pop */
