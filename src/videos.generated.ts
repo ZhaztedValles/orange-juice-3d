@@ -174,6 +174,8 @@ import L5, { FRAMES as LF5 } from "../long/001-napoleon-rise/ch5/Video";
 import LW5 from "../long/001-napoleon-rise/ch5/words.json";
 import L6, { FRAMES as LF6 } from "../long/001-napoleon-rise/ch6/Video";
 import LW6 from "../long/001-napoleon-rise/ch6/words.json";
+import L7, { FRAMES as LF7 } from "../long/002-flannan-isles-keepers/ch2/Video";
+import LW7 from "../long/002-flannan-isles-keepers/ch2/words.json";
 
 export type LongChapter = { id: string; n: number; title: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -185,4 +187,5 @@ export const LONG_CHAPTERS: LongChapter[] = [
   { id: "001-napoleon-rise-ch4", n: 4, title: "A Whiff of Grapeshot", Component: L4, frames: LF4, words: LW4 as Word[] },
   { id: "001-napoleon-rise-ch5", n: 5, title: "Pyramids and a Lost Fleet", Component: L5, frames: LF5, words: LW5 as Word[] },
   { id: "001-napoleon-rise-ch6", n: 6, title: "Emperor", Component: L6, frames: LF6, words: LW6 as Word[] },
+  { id: "002-flannan-isles-keepers-ch2", n: 2, title: "A Light on the Cliffs", Component: L7, frames: LF7, words: LW7 as Word[] },
 ];
