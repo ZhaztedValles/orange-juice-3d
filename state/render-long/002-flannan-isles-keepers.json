@@ -1,5 +1,12 @@
 {
  "chapters": {
+  "1": {
+   "status": "passed",
+   "attempts": 0,
+   "reasons": [],
+   "updated": "2026-12-14T13:55:20+00:00",
+   "key": "da57fb7ab0c18b66b979ca9736897e1a6a77d2a6:6c0360e400d9f4518b70ada7fe625bba5583de56"
+  },
   "2": {
    "status": "held",
    "attempts": 1,
