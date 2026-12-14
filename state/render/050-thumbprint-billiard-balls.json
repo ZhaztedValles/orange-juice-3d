@@ -1,9 +1,7 @@
 {
- "status": "held",
- "reasons": [
-  "9 unplanned pop frames (max 2)"
- ],
+ "status": "queued",
+ "reasons": [],
  "attempts": 1,
- "updated": "2026-12-14T05:24:46+00:00",
- "source": "b692f6cae1ceaa1a3bb137dabf80ea15c5e29dbe"
+ "updated": "2026-12-14T11:25:31+00:00",
+ "source": "eb6968c620fc9970786fc1322ec2ea74e4aa116c"
 }
