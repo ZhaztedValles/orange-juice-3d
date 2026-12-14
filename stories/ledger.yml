@@ -696,3 +696,16 @@
   kind: mystery
   category: history
   living_people: []
+- id: 051-lifeboat-over-the-moor
+  claim: "On the night of the twelfth of January 1899, when a gale made it impossible to launch the Lynmouth lifeboat Louisa from its own harbour, coxswain Jack Crocombe's crew and about a hundred villagers with eighteen horses hauled the ten-ton boat about thirteen miles over Countisbury Hill and Exmoor, taking down part of a wall at Porlock, and launched at Porlock Weir at dawn to save all eighteen people aboard the ship Forrest Hall."
+  topics: [lynmouth-lifeboat, overland-launch, louisa, forrest-hall, exmoor]
+  sources:
+    - https://rnli.org/about-us/our-history/timeline/1899-launch-from-porlock-weir
+    - https://en.wikipedia.org/wiki/Lynmouth_Lifeboat_Station
+  scores: {strange: 5, obscurity: 4, people: 5, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: 051-lifeboat-over-the-moor
+  date: "2026-12-14"
+  kind: "true"
+  category: rescue

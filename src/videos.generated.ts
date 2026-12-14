@@ -101,6 +101,8 @@ import V049, { FRAMES as F049 } from "../videos/049-flood-rock-blast/Video";
 import W049 from "../videos/049-flood-rock-blast/words.json";
 import V050, { FRAMES as F050 } from "../videos/050-thumbprint-billiard-balls/Video";
 import W050 from "../videos/050-thumbprint-billiard-balls/words.json";
+import V051, { FRAMES as F051 } from "../videos/051-lifeboat-over-the-moor/Video";
+import W051 from "../videos/051-lifeboat-over-the-moor/words.json";
 
 export type VideoEntry = { id: string; Component: React.FC; frames: number; words: Word[] | null };
 
@@ -155,6 +157,7 @@ export const VIDEOS: VideoEntry[] = [
   { id: "048-nadar-catacomb-light", Component: V048, frames: F048, words: W048 as Word[] },
   { id: "049-flood-rock-blast", Component: V049, frames: F049, words: W049 as Word[] },
   { id: "050-thumbprint-billiard-balls", Component: V050, frames: F050, words: W050 as Word[] },
+  { id: "051-lifeboat-over-the-moor", Component: V051, frames: F051, words: W051 as Word[] },
 ];
 
 import L0, { FRAMES as LF0 } from "../long/000-sample/ch1/Video";
