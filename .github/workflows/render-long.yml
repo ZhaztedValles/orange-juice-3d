@@ -9,9 +9,9 @@
 # cancelled, or a finish that ends with no saved verdict (join, mux or QA crashed, cancelled, timed out, the save
 # failed) marks the chapter `retry` (`infra` + 1; finish or record-failure) and the sweep renders it again; the 3rd
 # infrastructure failure in a row holds it after all. Every failure path writes state, so re-dispatches are bounded.
-# Nothing is uploaded or recorded once the video is no longer `building` on main. Each verdict is recorded with the
-# commit the run rendered (github.sha): when two runs render the same commit of a chapter (Accept's dispatch and the
-# sweep's), only the first verdict counts, so a hold is never counted twice. A chapter folder without story.yml
+# Nothing is uploaded or recorded once the video is no longer `building` on main. Each verdict is recorded with a key
+# of the code rendered (the git trees of ch<N>/ and shared/): when two runs render the same code of a chapter
+# (Accept's dispatch and the sweep's), only the first verdict counts, so a hold is never counted twice. A chapter folder without story.yml
 # (long/000-sample) is rendered for review only: no upload, no state. Every run also uploads the `long-<chapter id>`
 # artifact (final.mp4, qa.json, qa/report.md).
 #
@@ -312,7 +312,6 @@ jobs:
       PLAN_RESULT: ${{ needs.plan.result }}
       RENDER_RESULT: ${{ needs.render.result }}
       FINISH_RESULT: ${{ needs.finish.result }}
-      RENDER_SHA: ${{ github.sha }}    # the commit plan, render and finish checked out: a second verdict for it is ignored
     steps:
       - uses: actions/checkout@v4
         with:
@@ -336,9 +335,12 @@ jobs:
           else
             status=retry; reason="render-long finish $FINISH_RESULT without recording a verdict (cancelled, timed out, failed before Validate, or the state save failed)"
           fi
+          # the code this run rendered (the checkout = the commit plan and render used); a verdict for the same
+          # code as the chapter's last verdict is ignored
+          key="$(git rev-parse "HEAD:long/$vid/ch$n" 2> /dev/null || echo 0000000):$(git rev-parse "HEAD:long/$vid/shared" 2> /dev/null || echo none)"
           bash tools/save_state.sh "Render-long: $INPUT_CHAPTER $status" \
             python3 tools/render_long_state.py chapter "$vid" "$n" "$status" --reason="$reason" \
-            --sha "$RENDER_SHA" --out "$RUNNER_TEMP/record.json"
+            --key "$key" --out "$RUNNER_TEMP/record.json"
           cat "$RUNNER_TEMP/record.json"
           echo "::error::$INPUT_CHAPTER $status: $reason"
           exit 1
@@ -498,7 +500,6 @@ jobs:
           STORE: ${{ steps.store.outcome }}
           VID: ${{ steps.input.outputs.video }}
           N: ${{ steps.input.outputs.n }}
-          RENDER_SHA: ${{ github.sha }}    # the commit this run rendered: a second verdict for it is ignored
         run: |
           STATUS=$DECIDED
           if [ "$STATUS" = "passed" ] && [ "$STORE" != "success" ]; then
@@ -507,7 +508,10 @@ jobs:
           fi
           echo "status=$STATUS" >> "$GITHUB_OUTPUT"
           cp reasons.txt "$RUNNER_TEMP/reasons.txt" 2>/dev/null || : > "$RUNNER_TEMP/reasons.txt"
-          args=(chapter "$VID" "$N" "$STATUS" --sha "$RENDER_SHA" --out "$RUNNER_TEMP/record.json")
+          # the code this run rendered (this checkout = the commit plan and render used): the chapter's tree and
+          # shared/'s; a verdict for the same code as the chapter's last verdict is ignored
+          key="$(git rev-parse "HEAD:long/$VID/ch$N" 2> /dev/null || echo 0000000):$(git rev-parse "HEAD:long/$VID/shared" 2> /dev/null || echo none)"
+          args=(chapter "$VID" "$N" "$STATUS" --key "$key" --out "$RUNNER_TEMP/record.json")
           if [ "$STATUS" != "passed" ]; then args+=(--reasons-file "$RUNNER_TEMP/reasons.txt"); fi
           bash tools/save_state.sh "Render-long: $INPUT_CHAPTER $STATUS" python tools/render_long_state.py "${args[@]}"
           cat "$RUNNER_TEMP/record.json"

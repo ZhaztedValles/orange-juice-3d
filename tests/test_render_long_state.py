@@ -484,55 +484,77 @@ def test_hold_queued_rechecks_the_state(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["action"] == "skip"
 
 
-# ---------------------------------------------------------------- the rendered commit: one verdict per sha
+# ---------------------------------------------------------------- the rendered code: one verdict per key
 
-SHA_A, SHA_B = "a" * 40, "b" * 40
+KEY_A, KEY_B = "a" * 40 + ":" + "c" * 40, "b" * 40 + ":" + "c" * 40      # <chapter tree>:<shared tree>
 
 
-def test_a_second_verdict_for_the_same_sha_is_ignored(tmp_path):
+def test_a_second_verdict_for_the_same_code_is_ignored(tmp_path):
     sd, ld = make_long(tmp_path)
-    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, sha=SHA_A)
-    assert r["recorded"] and r["state"]["chapters"]["2"]["sha"] == SHA_A
-    # Accept's dispatch and the sweep's rendered the same commit: the second hold does not count again
-    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, sha=SHA_A)
-    assert not r["recorded"] and SHA_A in r["note"]
+    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, key=KEY_A)
+    assert r["recorded"] and r["state"]["chapters"]["2"]["key"] == KEY_A
+    # Accept's dispatch and the sweep's rendered the same code: the second hold does not count again
+    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, key=KEY_A)
+    assert not r["recorded"] and KEY_A in r["note"]
     assert rls.load(sd, VID)["chapters"]["2"]["attempts"] == 1
-    r = rls.record(sd, ld, VID, 2, "passed", now=T0, sha=SHA_A)               # nor does a flaky pass of the same code
+    r = rls.record(sd, ld, VID, 2, "passed", now=T0, key=KEY_A)               # nor does a flaky pass of the same code
     assert not r["recorded"] and rls.load(sd, VID)["chapters"]["2"]["status"] == "held"
-    r = rls.record(sd, ld, VID, 2, "retry", ["chunk crashed"], now=T0, sha=SHA_A)
-    assert not r["recorded"]                                                  # nor a crash of the duplicate run
-    # a fix merged: a new commit is a new verdict
-    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, sha=SHA_B)
+    r = rls.record(sd, ld, VID, 2, "retry", ["chunk crashed"], now=T0, key=KEY_A)
+    assert not r["recorded"]                                    # a retry is never recorded over the same code's verdict
+    # a fix merged: new chapter code is a new verdict
+    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, key=KEY_B)
     assert r["recorded"] and r["state"]["chapters"]["2"]["attempts"] == 2
 
 
-def test_a_retry_keeps_the_last_verdict_sha_and_never_blocks_a_new_verdict(tmp_path):
+def test_the_key_is_the_code_not_the_commit(tmp_path):
+    # only shared/ changed: a different key, so a new verdict
     sd, ld = make_long(tmp_path)
-    rls.record(sd, ld, VID, 1, "held", ["x"], now=T0, sha=SHA_A)
-    r = rls.record(sd, ld, VID, 1, "retry", ["crash"], now=T0, sha=SHA_B)
+    rls.record(sd, ld, VID, 1, "held", ["x"], now=T0, key=KEY_A)
+    r = rls.record(sd, ld, VID, 1, "held", ["y"], now=T0, key="a" * 40 + ":" + "d" * 40)
+    assert r["recorded"] and r["state"]["chapters"]["1"]["attempts"] == 2
+
+
+def test_a_retry_never_blocks_a_later_verdict(tmp_path):
+    sd, ld = make_long(tmp_path)
+    rls.record(sd, ld, VID, 1, "held", ["x"], now=T0, key=KEY_A)
+    r = rls.record(sd, ld, VID, 1, "retry", ["crash"], now=T0, key=KEY_B)
     assert r["recorded"] and r["state"]["chapters"]["1"]["status"] == "retry"
-    assert r["state"]["chapters"]["1"]["sha"] == SHA_A
-    r = rls.record(sd, ld, VID, 1, "held", ["y"], now=T0, sha=SHA_B)          # the re-render of B counts
-    assert r["recorded"] and r["state"]["chapters"]["1"]["attempts"] == 2 and r["state"]["chapters"]["1"]["sha"] == SHA_B
+    assert r["state"]["chapters"]["1"]["key"] == KEY_A                         # the last content verdict's key
+    r = rls.record(sd, ld, VID, 1, "held", ["y"], now=T0, key=KEY_B)          # the re-render of B counts
+    assert r["recorded"] and r["state"]["chapters"]["1"]["attempts"] == 2 and r["state"]["chapters"]["1"]["key"] == KEY_B
+    # a retry entry carrying key A does not block a verdict for A either (only a content verdict does)
+    sd2, ld2 = make_long(tmp_path / "two")
+    rls.record(sd2, ld2, VID, 1, "held", ["x"], now=T0, key=KEY_A)
+    rls.record(sd2, ld2, VID, 1, "retry", ["crash"], now=T0, key=KEY_B)
+    r = rls.record(sd2, ld2, VID, 1, "passed", now=T0, key=KEY_A)
+    assert r["recorded"] and r["state"]["chapters"]["1"]["status"] == "passed"
 
 
-def test_no_sha_records_as_before_and_a_bad_sha_is_rejected(tmp_path):
+def test_no_key_records_as_before_and_a_bad_key_is_rejected(tmp_path):
     sd, ld = make_long(tmp_path)
     rls.record(sd, ld, VID, 1, "held", ["x"], now=T0)
     r = rls.record(sd, ld, VID, 1, "held", ["x"], now=T0)
-    assert r["recorded"] and "sha" not in r["state"]["chapters"]["1"] and r["state"]["chapters"]["1"]["attempts"] == 2
-    with pytest.raises(ValueError):
-        rls.record(sd, ld, VID, 1, "held", ["x"], now=T0, sha="$(evil)")
+    assert r["recorded"] and "key" not in r["state"]["chapters"]["1"] and r["state"]["chapters"]["1"]["attempts"] == 2
+    for bad in ("$(evil)", "a" * 40, "a" * 40 + ":x"):
+        with pytest.raises(ValueError):
+            rls.record(sd, ld, VID, 1, "held", ["x"], now=T0, key=bad)
+    assert rls.record(sd, ld, VID, 2, "held", ["x"], now=T0, key="a" * 40 + ":none")["recorded"]
 
 
-def test_cli_chapter_sha(tmp_path):
+def test_cli_chapter_key(tmp_path):
     sd, ld = make_long(tmp_path, n=2)
     cmd = [sys.executable, str(ROOT / "tools" / "render_long_state.py"), "--state-dir", str(sd), "--long-dir", str(ld),
-           "chapter", VID, "1", "held", "--reason", "r", "--sha", SHA_A]
+           "chapter", VID, "1", "held", "--reason", "r", "--key", KEY_A]
     assert subprocess.run(cmd, capture_output=True, text=True).returncode == 0
     r = subprocess.run(cmd, capture_output=True, text=True)
     assert r.returncode == 0 and json.loads(r.stdout)["recorded"] is False
     assert rls.load(sd, VID)["chapters"]["1"]["attempts"] == 1
+
+
+def test_render_long_records_the_tree_key():
+    wf = (ROOT / ".github" / "workflows" / "render-long.yml").read_text(encoding="utf-8")
+    assert wf.count('--key "$key"') == 2                       # finish and record-failure
+    assert wf.count("rev-parse \"HEAD:long/") == 4 and "github.sha" not in wf
 
 
 # ---------------------------------------------------------------- orphan parts in long-parts
