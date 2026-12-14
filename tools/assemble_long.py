@@ -43,9 +43,9 @@ TOTAL_MIN, TOTAL_MAX = 8 * 60, 12 * 60          # seconds of the whole video
 CHAPTER_MIN, CHAPTER_MAX = 75, 115              # seconds of one chapter part
 LUFS_MIN, LUFS_MAX = -15.0, -13.0               # integrated loudness of the joined video (EBU R128)
 JOIN_TOL = 1.0                                  # joined duration vs the sum of the parts, seconds
-DESCRIPTION_MAX = 5000                          # YouTube; common.validate_meta counts description + footer + "\n"
+DESCRIPTION_MAX = 5000                          # YouTube, UTF-8 bytes; validate_meta: description + footer + "\n"
 TAGS_MAX = 450                                  # common.validate_meta: ",".join(tags)
-PROSE_MIN = 100                                 # the writer's description is never cut shorter than this
+PROSE_MIN = 100                                 # bytes: the writer's description is never cut shorter
 THUMB_W, THUMB_H = 1280, 720
 THUMB_MAX_BYTES = 2 * 1024 * 1024               # YouTube's custom thumbnail limit
 # the thumbnail frame: the bottom 20 % (subtitle band) cut away, then 16:9 around the centre
@@ -87,6 +87,8 @@ def timestamps(durations, titles):
     marker never points past the chapter's real start)"""
     if len(durations) != len(titles):
         raise ValueError(f"{len(durations)} durations for {len(titles)} titles")
+    if not all(str(t).strip() for t in titles):
+        raise ValueError("every chapter needs a non-empty title for its timestamp")
     lines, t = [], 0.0
     for d, title in zip(durations, titles):
         lines.append(f"{_clock(t)} {' '.join(str(title).split())}")
@@ -113,41 +115,55 @@ def _clean(text):
     return str(text).replace("<", "\u2039").replace(">", "\u203a")
 
 
+def _bytes(text):
+    """YouTube's description limit counts UTF-8 bytes, not characters"""
+    return len(text.encode("utf-8"))
+
+
 def _cut(text, n):
-    """text cut to at most n characters at a word boundary, with an ellipsis"""
-    if len(text) <= n:
+    """text cut to at most n UTF-8 bytes (the ellipsis included) at a word boundary, with an ellipsis"""
+    if _bytes(text) <= n:
         return text
-    cut = text[:n - 1].rstrip()
+    room = n - _bytes("\u2026")
+    cut = text.encode("utf-8")[:max(room, 0)].decode("utf-8", errors="ignore").rstrip()
     sp = cut.rfind(" ")
-    if sp >= n // 2:
+    if sp >= len(cut) // 2:
         cut = cut[:sp].rstrip()
     return cut.rstrip(".,;:-") + "\u2026"
 
 
+def _has_sources(prose, urls):
+    """True when the writer's description already lists its sources (a "Sources:" heading or any source URL)"""
+    return bool(re.search(r"sources\s*:", prose, re.I)) or any(u in prose for u in urls)
+
+
 def queue_yml(meta, story, durations, footer=""):
     """the queue-long .yml {title, description, tags}: description = meta.yml description, a blank line, the chapter
-    timestamps, a blank line, "Sources:" and the meta.yml source URLs. common.youtube_description adds the channel
-    footer, so with `footer` the description is fitted to YouTube's 5,000 characters: the writer's prose is cut at a
-    word (with an ellipsis), never the timestamps or the sources; raises ValueError when even PROSE_MIN characters of
-    prose do not fit. Trailing tags are dropped until ",".join(tags) fits TAGS_MAX."""
+    timestamps, a blank line, "Sources:" and the meta.yml source URLs (left out when the description already has a
+    "Sources:" heading or one of the URLs). common.youtube_description adds the channel footer, so with `footer` the
+    description is fitted to YouTube's 5,000 UTF-8 bytes: the writer's prose is cut at a word (with an ellipsis),
+    never the timestamps or the sources; raises ValueError when even PROSE_MIN bytes of prose do not fit. Trailing
+    tags are dropped until ",".join(tags) fits TAGS_MAX."""
     titles = [t for _, t in chapters_of(story)]
     stamps = timestamps(durations, titles)
     urls = [str(u).strip() for u in meta.get("sources") or [] if str(u).strip()]
-    tail = "\n\n" + stamps + ("\n\n" + "Sources:\n" + "\n".join(urls) if urls else "")
-    prose = str(meta.get("description") or "").strip()
+    prose = _clean(str(meta.get("description") or "").strip())
+    tail = "\n\n" + stamps
+    if urls and not _has_sources(prose, urls):
+        tail += "\n\n" + "Sources:\n" + "\n".join(urls)
+    tail = _clean(tail)
     footer = str(footer or "").strip()
-    budget = DESCRIPTION_MAX - 1 - (len("\n\n" + footer) if footer else 0)     # the "\n" youtube_description ends with
-    room = budget - len(_clean(tail))
-    prose = _clean(prose)
-    if len(prose) > room:
+    budget = DESCRIPTION_MAX - _bytes("\n") - (_bytes("\n\n" + footer) if footer else 0)
+    room = budget - _bytes(tail)
+    if _bytes(prose) > room:
         if room < PROSE_MIN:
-            raise ValueError(f"the description cannot fit YouTube's {DESCRIPTION_MAX} characters: the timestamps and "
-                             f"{len(urls)} sources take {len(_clean(tail))}")
+            raise ValueError(f"the description cannot fit YouTube's {DESCRIPTION_MAX} bytes: the timestamps and "
+                             f"{len(urls)} sources take {_bytes(tail)}")
         prose = _cut(prose, room)
     tags = [str(t) for t in meta.get("tags") or []]
     while tags and len(",".join(tags)) > TAGS_MAX:
         tags.pop()
-    return {"title": str(meta.get("title") or "").strip(), "description": prose + _clean(tail), "tags": tags}
+    return {"title": str(meta.get("title") or "").strip(), "description": prose + tail, "tags": tags}
 
 
 def _ff_path(p):
@@ -355,8 +371,12 @@ def build(long_dir, vid, parts_dir, out_dir, font=FONT, config=ROOT / "config.ym
         lufs, (lo, hi) = loudness(mp4), limits.get("lufs", (LUFS_MIN, LUFS_MAX))
         if not lo <= lufs <= hi:
             problems.append(f"{mp4.name} is {lufs:.1f} LUFS integrated, {lo:g} to {hi:g} needed")
-        th = story.get("thumbnail") or {}
-        if th.get("chapter") not in paths:
+        th = story.get("thumbnail") if isinstance(story.get("thumbnail"), dict) else {}
+        lines = th.get("lines")
+        if not (isinstance(lines, list) and 1 <= len(lines) <= 2
+                and all(isinstance(x, str) and thumb_text(x) for x in lines)):
+            problems.append("story.yml thumbnail.lines must be 1-2 non-empty strings")
+        elif th.get("chapter") not in paths:
             problems.append(f"story.yml thumbnail.chapter {th.get('chapter')!r} is not a chapter")
         else:
             d = durations[[n for n, _ in chs].index(th["chapter"])]
@@ -364,7 +384,7 @@ def build(long_dir, vid, parts_dir, out_dir, font=FONT, config=ROOT / "config.ym
                 problems.append(f"story.yml thumbnail.frame {th.get('frame')!r} is not inside chapter {th['chapter']}")
             else:
                 make_thumbnail(story, paths, font, out_dir, f"L{vid}.jpg")
-    except RuntimeError as e:
+    except (RuntimeError, ValueError) as e:
         problems.append(str(e))
     if problems:
         return problems

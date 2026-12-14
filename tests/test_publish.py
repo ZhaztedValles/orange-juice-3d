@@ -546,6 +546,16 @@ def test_validate_meta_limits():
     assert any("tags" in e for e in common.validate_meta({**ok, "tags": ["t" * 100] * 5}, cfg))
 
 
+def test_validate_meta_counts_description_bytes():
+    cfg = base_cfg()
+    ok = {"title": "A title"}
+    room = 5000 - len(common.youtube_description({"description": "x"}, cfg).encode("utf-8")) + 1
+    assert common.validate_meta({**ok, "description": "d" * room}, cfg) == []
+    # the same number of characters, but 3 bytes each (an ellipsis): over YouTube's 5,000 bytes
+    assert any("5,000 bytes" in e for e in common.validate_meta({**ok, "description": "\u2026" * room}, cfg))
+    assert any("5,000 bytes" in e for e in common.validate_meta({**ok, "description": "d" * (room + 1)}, cfg))
+
+
 def test_youtube_description_appends_the_footer():
     assert common.youtube_description({"description": "  Body text.  \n"}, base_cfg()) == "Body text.\n\nFooter line.\n"
 

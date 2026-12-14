@@ -24,7 +24,13 @@ Usage:
       `chapter <NNN-slug>/ch<N>` (at most SWEEP_CAP) and `assemble <NNN-slug>`. Prints nothing when config.yml has
       `paused: true`, and exits 1 (nothing printed) when main or the render-long runs cannot be read.
       `assemble <id>` is for a video `assembling` for over 3 h with no queue-long video and no assemble-long run, or a
-      `building` video whose story chapters have all passed (self-healing).
+      `building` video whose story chapters have all passed (self-healing). `hold <id>` is for a video `queued` for
+      over 2 h (queued_at) with no L<id>.mp4 in queue-long, no posted-long marker and no assemble-long run (the
+      upload was lost); nothing when queue-long or the assemble-long runs cannot be read.
+  python tools/render_long_state.py [--state-dir state] hold-queued ID [--out FILE]
+      the sweep's step for a `hold` line, re-checked on the state as it is (through tools/save_state.sh): still
+      `queued` for over 2 h and no state/posted-long/L<ID>.json -> held with QUEUED_LOST_REASON; else skip.
+      Prints {"id", "action": held|skip, "state"}.
   python tools/render_long_state.py [--state-dir state] [--long-dir long] assemble ID [--out FILE]
       the sweep's step before dispatching assemble-long for ID, re-checked on the state as it is (run it through
       tools/save_state.sh): building with every story chapter passed -> assembling (dispatch); assembling for over 3 h
@@ -56,6 +62,8 @@ ASSEMBLE_AFTER = timedelta(hours=3)     # an assembling video with no queue-long
 ACTIVE_RUN = ("queued", "in_progress", "waiting", "pending", "requested")
 ASSEMBLE_TRIES = 3                      # backstop re-dispatches of assemble-long before the video is held
 ASSEMBLE_REASON = "assembly failed 3 times (see the assemble-long runs)"
+QUEUED_AFTER = timedelta(hours=2)      # a queued video with no L<id>.mp4 in queue-long after this long: held
+QUEUED_LOST_REASON = "queued but nothing in queue-long (assembly upload lost)"
 RUN_TITLE = "render-long {}"            # render-long.yml's run-name for a chapter run (`render-long <id>/ch<N>`)
 
 
@@ -242,20 +250,51 @@ def _active_titles(runs):
     return {r.get("displayTitle") for r in runs or [] if isinstance(r, dict) and r.get("status") in ACTIVE_RUN}
 
 
+def queued_lost_step(st, posted=False, now=None):
+    """(new state, action held|skip) for the sweep's `hold` line, on the state as it is now; pure. A video `queued`
+    (by assemble-long) for over QUEUED_AFTER, not posted, becomes held with QUEUED_LOST_REASON (the sweep saw no
+    L<id>.mp4 in queue-long)."""
+    now = _now(now)
+    if not isinstance(st, dict) or st.get("status") != "queued" or posted:
+        return st, "skip"
+    since = _when(st.get("queued_at"))
+    if since is None or now - since <= QUEUED_AFTER:
+        return st, "skip"
+    st = json.loads(json.dumps(st))
+    st.update(status="held", reasons=[QUEUED_LOST_REASON], held_at=_iso(now))
+    return st, "held"
+
+
+def hold_queued(state_dir, vid, now=None):
+    """apply queued_lost_step to state_dir's state of `vid` (posted = a state/posted-long/L<vid>.json marker);
+    returns {"id", "action", "state"}"""
+    if not isinstance(vid, str) or not ID_RE.fullmatch(vid):
+        raise ValueError(f"{vid!r} is not a long video id (<NNN-slug>)")
+    st = load(state_dir, vid)
+    posted = (Path(state_dir) / "posted-long" / f"L{vid}.json").is_file()
+    new, action = queued_lost_step(st, posted, now)
+    if action != "skip":
+        save(state_dir, vid, new)
+    return {"id": vid, "action": action, "state": new}
+
+
 def sweep_plan(long_dirs, render_long, posted_long, code_times, runs, assemble_runs, queue_long_names, now=None,
                cap=SWEEP_CAP):
-    """{"chapters": ["<id>/ch<N>", ...], "assemble": [id, ...]}; pure.
+    """{"chapters": ["<id>/ch<N>", ...], "assemble": [id, ...], "held": [id, ...]}; pure.
     long_dirs, render_long, posted_long, code_times: tools/today_long.load_base(); runs: render-long.yml's runs
     [{status, displayTitle}]; assemble_runs: assemble-long.yml's runs (None when they cannot be read: no assembly
     re-dispatch); queue_long_names: the queue-long asset names (None when unreadable: no assembly re-dispatch).
     A chapter is dispatched when its video is in progress (story.yml, not posted, status missing or building), it is in
     story.yml and coded (ch<N>/Video.tsx), no render-long run for it is queued or running, and it has no state entry,
     it is `retry` (an infrastructure failure), or it is held (fewer than FIX_ATTEMPTS) and its newest first-parent
-    commit on main is later than the hold."""
+    commit on main is later than the hold.
+    held: a video `queued` for over QUEUED_AFTER (queued_at) with no L<id>.mp4 in queue-long, no posted-long marker
+    and no assemble-long run queued or running (its upload was lost); nothing when the queue or the runs cannot be
+    read."""
     now = _now(now)
     posted_long = set(posted_long)
     titles = _active_titles(runs)
-    chapters, assemble = [], []
+    chapters, assemble, held = [], [], []
     for fid in sorted(long_dirs):
         info = long_dirs[fid] or {}
         story = info.get("story")
@@ -267,6 +306,13 @@ def sweep_plan(long_dirs, render_long, posted_long, code_times, runs, assemble_r
         if st is not None and (not isinstance(st, dict) or not isinstance(st.get("chapters", {}), dict)):
             continue                    # unreadable: leave it alone
         status = st.get("status") if st else None
+        if status == "queued":
+            if assemble_runs is None or queue_long_names is None or f"L{fid}.mp4" in set(queue_long_names):
+                continue
+            busy = any(fid in (t or "") for t in _active_titles(assemble_runs))
+            if not busy and queued_lost_step(st, False, now)[1] == "held":
+                held.append(fid)
+            continue
         if status == "assembling":
             if assemble_runs is None or queue_long_names is None or f"L{fid}.mp4" in set(queue_long_names):
                 continue
@@ -299,7 +345,7 @@ def sweep_plan(long_dirs, render_long, posted_long, code_times, runs, assemble_r
                 due = False
             if due and len(chapters) < cap and CHAPTER_ID_RE.fullmatch(f"{fid}/ch{n}"):
                 chapters.append(f"{fid}/ch{n}")
-    return {"chapters": chapters, "assemble": assemble}
+    return {"chapters": chapters, "assemble": assemble, "held": held}
 
 
 def _gh_runs(workflow, gh=None):
@@ -333,7 +379,8 @@ def sweep(repo=ROOT, now=None, gh=None, queue_names=None):
             queue_names = None
     p = sweep_plan(base["long_dirs"], base["render_long"], base["posted_long"], base["code_times"], runs, aruns,
                    queue_names, now)
-    return [f"chapter {c}" for c in p["chapters"]] + [f"assemble {v}" for v in p["assemble"]]
+    return ([f"chapter {c}" for c in p["chapters"]] + [f"assemble {v}" for v in p["assemble"]]
+            + [f"hold {v}" for v in p["held"]])
 
 
 def main(argv):
@@ -353,7 +400,18 @@ def main(argv):
     m = sub.add_parser("assemble")
     m.add_argument("id")
     m.add_argument("--out")
+    h = sub.add_parser("hold-queued")
+    h.add_argument("id")
+    h.add_argument("--out")
     a = ap.parse_args(argv)
+    if a.cmd == "hold-queued":
+        try:
+            out = hold_queued(a.state_dir, a.id)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 2
+        _emit(out, a.out)
+        return 0
     if a.cmd == "assemble":
         try:
             out = assemble(a.state_dir, a.long_dir, a.id)

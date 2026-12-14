@@ -162,8 +162,8 @@ def validate_meta(meta, cfg):
         errs.append(f"title is {len(t)} characters (YouTube max 100)")
     if "<" in t or ">" in t:
         errs.append("title can't contain < or >")
-    if len(youtube_description(meta, cfg)) > 5000:
-        errs.append("description + footer is over 5,000 characters")
+    if len(youtube_description(meta, cfg).encode("utf-8")) > 5000:     # YouTube counts UTF-8 bytes
+        errs.append("description + footer is over 5,000 bytes (UTF-8)")
     if len(",".join(str(x) for x in (meta.get("tags") or []))) > 450:
         errs.append("tags are over YouTube's ~500 character limit")
     return errs

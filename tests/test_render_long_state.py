@@ -195,7 +195,7 @@ def sweep(long_dirs, render=None, posted=("L001-napoleon-rise",), code_times=Non
 def test_sweep_dispatches_coded_chapters_never_rendered():
     p = sweep(dirs(**{VID: {"story": story(4), "coded": {1, 2, 4, 9}}}),
               render={VID: {"status": "building", "chapters": {"1": ch("passed", 0)}}})
-    assert p == {"chapters": [f"{VID}/ch2", f"{VID}/ch4"], "assemble": []}     # ch3 not coded, ch9 not in the story
+    assert p == {"chapters": [f"{VID}/ch2", f"{VID}/ch4"], "assemble": [], "held": []}     # ch3 not coded, ch9 not in the story
 
 
 def test_sweep_skips_posted_unreadable_and_not_building():
@@ -209,7 +209,7 @@ def test_sweep_skips_posted_unreadable_and_not_building():
     p = sweep(d, render={"004-ghi": "unreadable", "005-jkl": {"status": "queued", "chapters": {}},
                          "006-mno": {"status": "dropped", "chapters": {}}, "007-pqr": {"chapters": []}},
               posted=("L001-napoleon-rise", "L008-stu"))
-    assert p == {"chapters": [], "assemble": []}
+    assert p == {"chapters": [], "assemble": [], "held": []}
 
 
 def test_sweep_held_chapter_only_when_a_fix_merged_after_the_hold():
@@ -263,7 +263,7 @@ def test_sweep_reassembles_after_3_hours_without_a_queued_video():
     since = (T0 - timedelta(hours=3, minutes=1)).isoformat()
     st = {"status": "assembling", "assembling_since": since, "chapters": {"1": ch("passed", 0)}}
     d = dirs(**{VID: {"story": story(1), "coded": {1}}})
-    assert sweep(d, render={VID: st}) == {"chapters": [], "assemble": [VID]}
+    assert sweep(d, render={VID: st}) == {"chapters": [], "assemble": [VID], "held": []}
     assert sweep(d, render={VID: st}, queue=[f"L{VID}.mp4", f"L{VID}.yml"])["assemble"] == []
     assert sweep(d, render={VID: st}, queue=None)["assemble"] == []           # queue unreadable
     assert sweep(d, render={VID: st}, aruns=None)["assemble"] == []           # runs unreadable
@@ -370,8 +370,8 @@ def test_assemble_writes_only_when_it_acts(tmp_path):
 
 def test_sweep_self_heals_building_videos_with_every_chapter_passed():
     d = dirs(**{VID: {"story": story(2), "coded": {1, 2}}})
-    assert sweep(d, render={VID: passed_state()}, aruns=None, queue=None) == {"chapters": [], "assemble": [VID]}
-    assert sweep(d, render={VID: passed_state("held")}) == {"chapters": [], "assemble": []}
+    assert sweep(d, render={VID: passed_state()}, aruns=None, queue=None) == {"chapters": [], "assemble": [VID], "held": []}
+    assert sweep(d, render={VID: passed_state("held")}) == {"chapters": [], "assemble": [], "held": []}
 
 
 def test_one_chapter_id_pattern_everywhere():
@@ -437,3 +437,48 @@ def test_save_state_command_mode_two_racing_writers(tmp_path):
                            capture_output=True, text=True).stdout
     st = json.loads(final)
     assert st["n"] == 2 and sorted(st["by"]) == ["a", "b"]
+
+
+# ---------------------------------------------------------------- queued but nothing in queue-long
+
+def queued_state(hours=2.5, **extra):
+    st = {"status": "queued", "queued_at": (T0 - timedelta(hours=hours)).isoformat(), "queued_by": "9",
+          "chapters": {"1": ch("passed", 0)}}
+    st.update(extra)
+    return st
+
+
+def test_sweep_holds_a_queued_video_with_nothing_in_queue_long():
+    d = dirs(**{VID: {"story": story(1), "coded": {1}}})
+    assert sweep(d, render={VID: queued_state()}) == {"chapters": [], "assemble": [], "held": [VID]}
+    assert sweep(d, render={VID: queued_state()}, queue=[f"L{VID}.mp4"])["held"] == []          # it is queued
+    assert sweep(d, render={VID: queued_state(hours=1.5)})["held"] == []                       # too recent
+    assert sweep(d, render={VID: queued_state()}, posted=(f"L{VID}",))["held"] == []          # posted
+    assert sweep(d, render={VID: queued_state()}, queue=None)["held"] == []                   # fail safe
+    assert sweep(d, render={VID: queued_state()}, aruns=None)["held"] == []
+    busy = [{"status": "in_progress", "displayTitle": f"assemble-long {VID}"}]
+    assert sweep(d, render={VID: queued_state()}, aruns=busy)["held"] == []
+    no_time = queued_state()
+    del no_time["queued_at"]
+    assert sweep(d, render={VID: no_time})["held"] == []
+
+
+def test_hold_queued_rechecks_the_state(tmp_path, capsys):
+    sd = tmp_path / "state"
+    rls.save(sd, VID, queued_state())
+    out = rls.hold_queued(sd, VID, now=T0)
+    assert out["action"] == "held"
+    st = rls.load(sd, VID)
+    assert st["status"] == "held" and st["reasons"] == [rls.QUEUED_LOST_REASON]
+    # a posted marker, a recent queue time or another status: nothing written
+    rls.save(sd, VID, queued_state())
+    (sd / "posted-long").mkdir()
+    (sd / "posted-long" / f"L{VID}.json").write_text("{}", encoding="utf-8")
+    assert rls.hold_queued(sd, VID, now=T0)["action"] == "skip" and rls.load(sd, VID)["status"] == "queued"
+    (sd / "posted-long" / f"L{VID}.json").unlink()
+    rls.save(sd, VID, queued_state(hours=1))
+    assert rls.hold_queued(sd, VID, now=T0)["action"] == "skip"
+    for status in ("assembling", "held", "building"):
+        assert rls.queued_lost_step(queued_state(status=status), now=T0)[1] == "skip"
+    assert rls.main(["--state-dir", str(sd), "hold-queued", VID]) == 0
+    assert json.loads(capsys.readouterr().out)["action"] == "skip"

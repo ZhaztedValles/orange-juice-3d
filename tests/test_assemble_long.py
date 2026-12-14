@@ -108,10 +108,41 @@ def test_queue_yml_long_description_is_cut_to_fit():
     long_prose = ("word " * 1200).strip()          # 5,999 characters, way past YouTube's 5,000 with the rest
     q = al.queue_yml(meta(description=long_prose), story(), [100.0] * 6, footer())
     assert common.validate_meta(q, cfg()) == []
-    assert len(common.youtube_description(q, cfg())) <= 5000
+    assert len(common.youtube_description(q, cfg()).encode("utf-8")) <= 5000
     prose, rest = q["description"].split("\n\n", 1)
     assert prose.endswith("\u2026") and prose.startswith("word word")
     assert rest.startswith("0:00 Chapter 1") and rest.endswith("https://www.britannica.com/topic/B")   # never cut
+
+
+def test_queue_yml_budget_counts_utf8_bytes():
+    # 3-byte characters (and ‹ › replacements, also 3 bytes): the prose fits in characters but not in bytes
+    prose = ("\u00e9t\u00e9 \u2014 <b> " * 400).strip()      # 4,000 characters, 7,200 bytes once cleaned
+    s = story()
+    s["chapters"][0]["title"] = "Caf\u00e9 <\u2603>"
+    q = al.queue_yml(meta(description=prose), s, [100.0] * 6, footer())
+    full = common.youtube_description(q, cfg())
+    assert len(full.encode("utf-8")) <= 5000 and common.validate_meta(q, cfg()) == []
+    assert q["description"].split("\n\n", 1)[0].endswith("\u2026")
+    assert "0:00 Caf\u00e9 \u2039\u2603\u203a" in q["description"]
+    # nothing to cut when it fits in bytes
+    short = al.queue_yml(meta(description="\u00e9" * 100), story(), [100.0] * 6, footer())
+    assert short["description"].startswith("\u00e9" * 100 + "\n\n0:00")
+
+
+def test_queue_yml_does_not_list_sources_twice():
+    m = meta(description="A story.\n\nSources:\nhttps://en.wikipedia.org/wiki/A")
+    q = al.queue_yml(m, story(), [100.0] * 6)
+    assert q["description"].count("Sources:") == 1 and q["description"].endswith("8:20 Chapter 6")
+    m = meta(description="See https://www.britannica.com/topic/B for more.")
+    assert "Sources:" not in al.queue_yml(m, story(), [100.0] * 6)["description"]
+    m = meta(description="Our SOURCES: below.")
+    assert al.queue_yml(m, story(), [100.0] * 6)["description"].count("https://") == 0
+    assert al.queue_yml(meta(), story(), [100.0] * 6)["description"].count("Sources:") == 1
+
+
+def test_timestamps_need_titles():
+    with pytest.raises(ValueError, match="non-empty title"):
+        al.timestamps([100.0, 100.0], ["a", " "])
 
 
 def test_queue_yml_reports_when_timestamps_and_sources_cannot_fit():
@@ -219,6 +250,33 @@ def test_bad_part_and_lengths_are_problems(tmp_path, monkeypatch):
     assert "chapter 1 is 60.0 s, 75-115 s needed" in probs and any("6:00" in p for p in probs)
 
 
+@pytest.mark.parametrize("lines", [[], ["A", "B", "C"], [""], ["  \n"], "ONE LINE", [3], None])
+def test_bad_thumbnail_lines_are_a_problem(tmp_path, monkeypatch, lines):
+    long_dir = write_long(tmp_path, s=story(thumb={"chapter": 2, "frame": 45, "lines": lines}))
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    for n in range(1, 7):
+        (parts / al.part_name(VID, n)).write_bytes(b"x")
+    monkeypatch.setattr(al, "probe", lambda p: probe_info(duration="600.0" if p.name == f"L{VID}.mp4" else "100.0"))
+    monkeypatch.setattr(al, "concat", lambda *a: None)
+    monkeypatch.setattr(al, "loudness", lambda p: -14.0)
+    monkeypatch.setattr(al, "make_thumbnail", lambda *a: pytest.fail("no thumbnail from bad lines"))
+    assert al.build(long_dir, VID, parts, tmp_path / "out") == ["story.yml thumbnail.lines must be 1-2 non-empty strings"]
+
+
+def test_unsafe_font_path_is_a_problem_not_a_crash(tmp_path, monkeypatch):
+    long_dir = write_long(tmp_path)
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    for n in range(1, 7):
+        (parts / al.part_name(VID, n)).write_bytes(b"x")
+    monkeypatch.setattr(al, "probe", lambda p: probe_info(duration="600.0" if p.name == f"L{VID}.mp4" else "100.0"))
+    monkeypatch.setattr(al, "concat", lambda *a: None)
+    monkeypatch.setattr(al, "loudness", lambda p: -14.0)
+    probs = al.build(long_dir, VID, parts, tmp_path / "out", font="fonts/it's here.ttf")
+    assert len(probs) == 1 and "filtergraph path" in probs[0]
+
+
 def test_parts_cli_lists_the_story_chapters(tmp_path, capsys):
     long_dir = write_long(tmp_path, s=story(5))
     assert al.main(["--long-dir", str(long_dir), "parts", VID]) == 0
@@ -311,6 +369,14 @@ def test_workflow_shape():
     # inputs never interpolated into a script
     for s in job["steps"]:
         assert "inputs." not in s.get("run", "")
+    steps = {s.get("name"): s for s in job["steps"]}
+    up = steps["Upload to queue-long"]["run"]
+    assert "for ext in jpg mp4 yml" in up                            # the yml last: nothing posts before it lands
+    hold = steps["Hold"]["run"]
+    assert "for ext in yml mp4 jpg" in hold and "DANGER" in hold and "it will post" in hold
+    # the issue is opened even when the held save fails
+    assert hold.index("upsert_issue.sh") > hold.index("save_state.sh") and "set +e" in hold
+    assert "```" not in steps["Summary"]["run"]                       # writer text is indented, not fenced
 
 
 # ---------------------------------------------------------------- real ffmpeg

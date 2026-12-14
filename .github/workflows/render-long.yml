@@ -19,7 +19,9 @@
 # `render-long <id>/ch<N>`), and dispatches at most 6. Assembly: a `building` video whose chapters have all passed
 # turns `assembling`; a video `assembling` for over 3 h with no L<NNN>-<slug>.mp4 in queue-long and no assemble-long
 # run gets assemble_tries + 1; each is saved on main before assemble-long is dispatched. After 3 tries the video becomes
-# `held` (Accept freezes it; it waits for the owner) and nothing more is dispatched.
+# `held` (Accept freezes it; it waits for the owner) and nothing more is dispatched. A video `queued` for over 2 h with
+# no L<NNN>-<slug>.mp4 in queue-long, no posted-long marker and no assemble-long run (its upload was lost) becomes
+# `held` and the sweep run goes red.
 #
 # Security (public repo): plan and render execute (or prepare) writer-authored Video.tsx, so they get `contents: read`
 # only, no secrets, no persisted git credentials, and only plan (which runs no video code) saves caches. finish,
@@ -93,6 +95,19 @@ jobs:
                 fi
                 if [ "$action" != "dispatch" ]; then echo "skipped: assemble $target ($action)"; continue; fi
                 cmd=(gh workflow run assemble-long.yml -f video="$target" --ref main) ;;
+              hold)
+                if [[ ! "$target" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ ]]; then echo "bad line: $target" >> failed.txt; continue; fi
+                # queued for over 2 h with nothing in queue-long: held (re-checked on a fresh main), and the run goes red
+                if ! bash tools/save_state.sh "Render-long: $target held (queued, nothing in queue-long)" \
+                    python tools/render_long_state.py hold-queued "$target" --out "$RUNNER_TEMP/hold.json" < /dev/null; then
+                  echo "hold $target (state not saved): queued but nothing in queue-long" >> failed.txt; continue
+                fi
+                if [ "$(jq -r '.action' "$RUNNER_TEMP/hold.json")" = "held" ]; then
+                  echo "$target held: queued but nothing in queue-long (assembly upload lost)" >> failed.txt
+                else
+                  echo "skipped: hold $target"
+                fi
+                continue ;;
               *) echo "bad line: $what" >> failed.txt; continue ;;
             esac
             ok=""

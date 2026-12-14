@@ -9,9 +9,11 @@
 # lengths (8:00-12:00, each chapter 75-115 s) and the loudness (-15..-13 LUFS integrated), make the thumbnail and the
 # queue yml. Then `queued` is saved on main (tools/save_state.sh, the state command re-run on a fresh main per try);
 # only after that push succeeds are the 3 files uploaded to queue-long (3 tries), and then the parts are deleted from
-# long-parts. Any problem before queuing holds the video (`held` with the reasons; the sweep never re-dispatches a held
-# video) and opens or updates an issue; so does an upload that still fails after `queued` was saved (its partial
-# uploads are removed again, the parts stay in long-parts). The run goes red either way. A run cancelled or timed out
+# long-parts. The upload goes jpg, mp4, then yml last (nothing posts without the yml), each confirmed before the next.
+# Any problem before queuing holds the video (`held` with the reasons; the sweep never re-dispatches a held video) and
+# opens or updates an issue; so does an upload that still fails after `queued` was saved: its partial uploads are
+# deleted again (3 tries each, then confirmed gone, else the issue says DANGER), the parts stay in long-parts. A video
+# left `queued` with nothing in queue-long anyway is held by render-long's sweep after 2 h. The run goes red either way. A run cancelled or timed out
 # before queuing changes nothing: the sweep re-dispatches it after 3 h (3 tries, then held).
 #
 # Security (public repo): this workflow runs no writer code, only ffmpeg and main's Python tools. The checkout does
@@ -80,18 +82,27 @@ jobs:
         id: download
         if: steps.gate.outputs.go == 'true'
         run: |
+          : > download_errors.txt
           python tools/assemble_long.py parts "$VID" > parts.txt
           cat parts.txt
-          if [ ! -s parts.txt ]; then echo "::error::long/$VID/story.yml lists no chapters"; exit 1; fi
+          if [ ! -s parts.txt ]; then echo "long/$VID/story.yml lists no chapters" >> download_errors.txt; exit 1; fi
+          # what long-parts holds: a part not in it is reported by Build as missing; one in it that cannot be
+          # downloaded (3 tries) is a download failure
+          if ! gh release view long-parts --json assets --jq '.assets[].name' < /dev/null > available.txt; then
+            echo "could not read the long-parts release" >> download_errors.txt; exit 1
+          fi
           mkdir -p parts
           while read -r name; do
-            # a missing part is reported by Build (the problem names it); 3 tries against network errors
+            if ! grep -Fxq "$name" available.txt; then continue; fi
+            ok=""
             for i in 1 2 3; do
-              if gh release download long-parts --pattern "$name" --dir parts --clobber < /dev/null; then break; fi
+              if gh release download long-parts --pattern "$name" --dir parts --clobber < /dev/null; then ok=1; break; fi
               if [ "$i" != 3 ]; then sleep $((i * 5)); fi
             done
+            if [ -z "$ok" ]; then echo "could not download $name from long-parts (3 tries; it is there)" >> download_errors.txt; fi
           done < parts.txt
           ls -l parts
+          if [ -s download_errors.txt ]; then cat download_errors.txt; exit 1; fi
 
       - name: Build
         id: build
@@ -112,21 +123,36 @@ jobs:
             echo "::notice::long/$VID is no longer assembling on main: nothing uploaded"
           fi
 
+      # jpg, then mp4, then yml last (an mp4 without its yml is never posted): each confirmed present at its size
+      # before the next. --clobber only on a file's first attempt; a confirmed file is never deleted or re-added.
       - name: Upload to queue-long
         id: upload
         if: steps.queue.outputs.action == 'queued'
         run: |
-          gh release view queue-long > /dev/null 2>&1 \
-            || gh release create queue-long --prerelease --title queue-long --notes "Long-video queue: <id>.mp4 + <id>.yml (+ <id>.jpg thumbnail) per long video. Posted automatically, then removed." \
+          size_in_queue() {
+            gh release view queue-long --json assets --jq ".assets[] | select(.name == \"$1\") | .size" < /dev/null
+          }
+          gh release view queue-long > /dev/null 2>&1 < /dev/null \
+            || gh release create queue-long --prerelease --title queue-long --notes "Long-video queue: <id>.mp4 + <id>.yml (+ <id>.jpg thumbnail) per long video. Posted automatically, then removed." < /dev/null \
             || true
-          for i in 1 2 3; do
-            if gh release upload queue-long "out/L$VID.mp4" "out/L$VID.yml" "out/L$VID.jpg" --clobber < /dev/null; then
-              echo "::notice::L$VID queued in queue-long"; exit 0
-            fi
-            if [ "$i" != 3 ]; then sleep $((i * 10)); fi
+          for ext in jpg mp4 yml; do
+            f="L$VID.$ext"
+            want=$(stat -c %s "out/$f")
+            ok=""
+            for i in 1 2 3; do
+              if [ "$(size_in_queue "$f" || true)" != "$want" ]; then
+                # --clobber only on the first attempt (replaces a stale or broken asset of that name); a retry never
+                # replaces anything, so a file that did land is never deleted and re-added
+                if [ "$i" = 1 ]; then clob=(--clobber); else clob=(); fi
+                gh release upload queue-long "out/$f" "${clob[@]}" < /dev/null || true
+              fi
+              if [ "$(size_in_queue "$f" || true)" = "$want" ]; then ok=1; break; fi
+              sleep $((i * 10))
+            done
+            if [ -z "$ok" ]; then echo "::error::$f is not in queue-long after 3 tries"; exit 1; fi
+            echo "confirmed: $f ($want bytes)"
           done
-          echo "::error::upload of L$VID to queue-long failed after 3 tries"
-          exit 1
+          echo "::notice::L$VID queued in queue-long"
 
       - name: Delete the parts from long-parts
         if: steps.upload.outcome == 'success'
@@ -136,9 +162,10 @@ jobs:
               || echo "::warning::could not delete $name from long-parts"
           done < parts.txt
 
-      # a problem before queuing (missing part, bad probe, length, loudness, thumbnail, queue yml, crash), or the upload
-      # failed after `queued` was saved: hold the video with the reasons and open or update its issue. Not on a
-      # cancellation or timeout before queuing (the sweep re-dispatches those).
+      # a problem before queuing (missing or undownloadable part, bad probe, length, loudness, thumbnail, queue yml,
+      # crash), or the upload failed after `queued` was saved: hold the video with the reasons and open or update its
+      # issue (also when the held save fails). Not on a cancellation or timeout before queuing (the sweep re-dispatches
+      # those).
       - name: Hold
         if: >-
           always() && steps.gate.outputs.go == 'true' && (
@@ -152,51 +179,95 @@ jobs:
           QUEUE_STEP: ${{ steps.queue.outcome }}
         run: |
           : > "$RUNNER_TEMP/reasons.txt"
+          : > "$RUNNER_TEMP/danger.txt"
           only=()
+          uploaded=""
           if [ "$QUEUE_STEP" = "cancelled" ] && [ "$QUEUED" != "queued" ]; then
             # cancelled while saving `queued`: hold only if that push landed (queued by this run), else change nothing
             only=(--if-queued)
             echo "cancelled after \`queued\` was saved: nothing was uploaded (the parts are still in long-parts)" >> "$RUNNER_TEMP/reasons.txt"
+            uploaded=maybe
           elif [ "$QUEUED" = "queued" ]; then
             echo "queued, but the upload to queue-long $UPLOAD (the parts are still in long-parts)" >> "$RUNNER_TEMP/reasons.txt"
-            for ext in mp4 yml jpg; do
-              gh release delete-asset queue-long "L$VID.$ext" --yes < /dev/null > /dev/null 2>&1 || true
-            done
+            uploaded=maybe
+          elif [ -s download_errors.txt ]; then
+            cat download_errors.txt >> "$RUNNER_TEMP/reasons.txt"
           elif [ -s out/problems.txt ]; then
             cat out/problems.txt >> "$RUNNER_TEMP/reasons.txt"
           else
             echo "assembly failed before queuing (see $RUN_URL)" >> "$RUNNER_TEMP/reasons.txt"
           fi
+          if [ -n "$uploaded" ]; then
+            # take back whatever reached queue-long, yml first (without it nothing posts), then confirm none is left
+            for ext in yml mp4 jpg; do
+              for i in 1 2 3; do
+                names=$(gh release view queue-long --json assets --jq '.assets[].name' < /dev/null) || { sleep $((i * 5)); continue; }
+                if ! grep -Fxq "L$VID.$ext" <<< "$names"; then break; fi
+                gh release delete-asset queue-long "L$VID.$ext" --yes < /dev/null || true
+                sleep $((i * 2))
+              done
+            done
+            if names=$(gh release view queue-long --json assets --jq '.assets[].name' < /dev/null); then
+              left=$(grep -Fx -e "L$VID.mp4" -e "L$VID.yml" -e "L$VID.jpg" <<< "$names" || true)
+              if [ -n "$left" ]; then
+                echo "DANGER: queue-long still has $(tr '\n' ' ' <<< "$left")- delete it or it will post" >> "$RUNNER_TEMP/danger.txt"
+              fi
+            else
+              echo "DANGER: could not read queue-long to confirm L$VID.mp4 / .yml / .jpg are gone - check it and delete them or it will post" >> "$RUNNER_TEMP/danger.txt"
+            fi
+          fi
+          set +e
           bash tools/save_state.sh "Assemble-long: L$VID held" \
             python tools/assemble_long.py hold "$VID" --run "$RUN" --reasons-file "$RUNNER_TEMP/reasons.txt" \
             "${only[@]}" --out "$RUNNER_TEMP/held.json"
-          cat "$RUNNER_TEMP/held.json"
-          if [ "$(jq -r '.action' "$RUNNER_TEMP/held.json")" != "held" ]; then
+          saved=$?
+          set -e
+          action=$(jq -r '.action' "$RUNNER_TEMP/held.json" 2> /dev/null || echo unknown)
+          if [ "$saved" = 0 ] && [ "$action" != "held" ] && [ ! -s "$RUNNER_TEMP/danger.txt" ]; then
             echo "::notice::long/$VID was not held (not assembling, or not queued by this run): nothing changed"; exit 1
           fi
           {
+            if [ -s "$RUNNER_TEMP/danger.txt" ]; then sed 's/^/**/; s/$/**/' "$RUNNER_TEMP/danger.txt"; echo; fi
             echo "Long video \`$VID\` was held at assembly ($RUN_URL):"
             echo
             sed 's/^/- /' "$RUNNER_TEMP/reasons.txt"
             echo
-            echo "state/render-long/$VID.json is \`held\`: the sweep does not dispatch it again. Fix the cause, then set the"
-            echo "status back to \`assembling\` and run assemble-long with video=$VID."
+            if [ "$saved" != 0 ]; then
+              echo "**The \`held\` state could NOT be saved.** If the video stays \`queued\` with nothing in queue-long, the"
+              echo "render-long sweep holds it after 2 h; if it stays \`assembling\`, the sweep re-dispatches assemble-long."
+              echo
+            fi
+            echo "state/render-long/$VID.json is \`held\`: the sweep does not dispatch it again. To retry:"
+            echo
+            echo "- an upload or download failure, or a crash: set the status back to \`assembling\` and run assemble-long"
+            echo "  with video=$VID (the parts are still in long-parts)."
+            echo "- a chapter part's length, size, frame rate, audio or loudness: that chapter must be fixed and"
+            echo "  re-rendered. Set the status back to \`building\` and remove the chapter's entry under \`chapters\`;"
+            echo "  the sweep renders it again and assembly follows once every chapter has passed."
+            echo "- a story.yml / meta.yml problem (thumbnail, description, title): fix the file on main, then set the"
+            echo "  status back to \`assembling\` and run assemble-long."
           } > "$RUNNER_TEMP/issue.md"
           bash tools/upsert_issue.sh "Long video $VID held at assembly" "$RUNNER_TEMP/issue.md" < /dev/null \
             || echo "::warning::could not open or update the issue"
           while read -r r; do
-            if [ -n "$r" ]; then echo "::error::$VID held: $r"; fi
-          done < "$RUNNER_TEMP/reasons.txt"
+            if [ -n "$r" ]; then echo "::error::$VID: $r"; fi
+          done < <(cat "$RUNNER_TEMP/danger.txt" "$RUNNER_TEMP/reasons.txt")
           exit 1
 
+      # writer text (titles, descriptions) is indented, never inside a code fence it could close
       - name: Summary
         if: always() && steps.gate.outputs.go == 'true'
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          QUEUED: ${{ steps.queue.outputs.action }}
+          UPLOAD: ${{ steps.upload.outcome }}
         run: |
           {
             echo "### assemble-long $VID"
-            echo '```'
-            if [ -s out/problems.txt ]; then cat out/problems.txt; else echo "build: ${{ steps.build.outcome }}"; fi
-            echo "queued: ${{ steps.queue.outputs.action }}, upload: ${{ steps.upload.outcome }}"
-            echo '```'
-            if [ -f "out/L$VID.yml" ]; then echo '```yaml'; cat "out/L$VID.yml"; echo '```'; fi
+            echo
+            echo "build: $BUILD, queued: ${QUEUED:-no}, upload: ${UPLOAD:-skipped}"
+            echo
+            for f in download_errors.txt out/problems.txt "out/L$VID.yml"; do
+              if [ -s "$f" ]; then echo "$f:"; echo; sed 's/^/    /' "$f"; echo; fi
+            done
           } >> "$GITHUB_STEP_SUMMARY"
