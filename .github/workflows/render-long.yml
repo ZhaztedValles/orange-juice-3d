@@ -84,7 +84,7 @@ jobs:
                 # re-checked and saved on a fresh main first: building -> assembling, or assemble_tries + 1, or held
                 # after 3 tries (then no dispatch); the dispatch happens only once that state is pushed
                 if ! bash tools/save_state.sh "Render-long: $target assemble (sweep)" \
-                    python tools/render_long_state.py assemble "$target" --out "$RUNNER_TEMP/assemble.json"; then
+                    python tools/render_long_state.py assemble "$target" --out "$RUNNER_TEMP/assemble.json" < /dev/null; then
                   echo "assemble $target (state not saved)" >> failed.txt; continue
                 fi
                 action=$(jq -r '.action' "$RUNNER_TEMP/assemble.json")
