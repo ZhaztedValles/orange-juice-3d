@@ -1,0 +1,9 @@
+{
+ "status": "held",
+ "reasons": [
+  "9 unplanned pop frames (max 2)"
+ ],
+ "attempts": 1,
+ "updated": "2026-12-14T05:24:46+00:00",
+ "source": "b692f6cae1ceaa1a3bb137dabf80ea15c5e29dbe"
+}
