@@ -480,6 +480,7 @@ def test_hold_queued_rechecks_the_state(tmp_path, capsys):
     assert rls.hold_queued(sd, VID, now=T0)["action"] == "skip"
     for status in ("assembling", "held", "building"):
         assert rls.queued_lost_step(queued_state(status=status), now=T0)[1] == "skip"
+    rls.save(sd, VID, queued_state(status="building"))     # the CLI uses the real clock: a state that skips at any time
     assert rls.main(["--state-dir", str(sd), "hold-queued", VID]) == 0
     assert json.loads(capsys.readouterr().out)["action"] == "skip"
 
