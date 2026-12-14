@@ -1,0 +1,202 @@
+# Assemble one long video once every chapter has passed render QA (dispatched by render-long.yml's finish job, or by
+# its sweep for a video `assembling` for over 3 h): join the chapter parts L<NNN>-<slug>-ch<N>.mp4 of the `long-parts`
+# prerelease into L<NNN>-<slug>.mp4 (1920x1080), write L<NNN>-<slug>.yml (title, tags, the description with the
+# chapter timestamps and the sources) and the thumbnail L<NNN>-<slug>.jpg, and queue them in `queue-long`, where
+# post-long.yml posts them at the next long slot. All the logic is tools/assemble_long.py (tested).
+#
+# Order: the video must be `assembling` in state/render-long/<NNN-slug>.json on main, or the run does nothing (a late or
+# duplicate run). Download every story chapter's part, probe them (1920x1080, 30 fps, AAC), concat -c copy, check the
+# lengths (8:00-12:00, each chapter 75-115 s) and the loudness (-15..-13 LUFS integrated), make the thumbnail and the
+# queue yml. Then `queued` is saved on main (tools/save_state.sh, the state command re-run on a fresh main per try);
+# only after that push succeeds are the 3 files uploaded to queue-long (3 tries), and then the parts are deleted from
+# long-parts. Any problem before queuing holds the video (`held` with the reasons; the sweep never re-dispatches a held
+# video) and opens or updates an issue; so does an upload that still fails after `queued` was saved (its partial
+# uploads are removed again, the parts stay in long-parts). The run goes red either way. A run cancelled or timed out
+# before queuing changes nothing: the sweep re-dispatches it after 3 h (3 tries, then held).
+#
+# Security (public repo): this workflow runs no writer code, only ffmpeg and main's Python tools. The checkout does
+# not persist credentials (tools/save_state.sh sets the push credential); the only token is github.token, with
+# contents: write (state, releases) and issues: write. The video input is validated against a strict pattern before
+# anything uses it and only reaches scripts through `env:`.
+name: assemble-long
+run-name: assemble-long ${{ inputs.video }}    # render_long_state.py's sweep treats a run whose title holds the id as busy
+
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: "Long video to assemble, <NNN-slug> (e.g. 001-napoleon-rise)"
+        required: true
+
+concurrency:
+  group: oj-assemble-long-${{ inputs.video }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write     # commit state/render-long, upload to queue-long, delete from long-parts
+      issues: write       # open or update the hold issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VID: ${{ inputs.video }}
+      RUN: ${{ github.run_id }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          # No cache: a job holding a write token never restores a cache (writer code could plant one).
+
+      - run: pip install -r requirements.txt
+
+      - name: Install ffmpeg
+        run: command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; }
+
+      - name: Check the video is assembling
+        id: gate
+        run: |
+          if ! [[ "$VID" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ ]]; then
+            echo "::error::video must look like 001-some-slug (<NNN-slug>)"; exit 1
+          fi
+          status=$(python tools/assemble_long.py status "$VID")
+          if [ "$status" != "assembling" ]; then
+            echo "::notice::long/$VID is $status, not assembling: nothing to do (a late or duplicate run)"
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download the parts
+        id: download
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          python tools/assemble_long.py parts "$VID" > parts.txt
+          cat parts.txt
+          if [ ! -s parts.txt ]; then echo "::error::long/$VID/story.yml lists no chapters"; exit 1; fi
+          mkdir -p parts
+          while read -r name; do
+            # a missing part is reported by Build (the problem names it); 3 tries against network errors
+            for i in 1 2 3; do
+              if gh release download long-parts --pattern "$name" --dir parts --clobber < /dev/null; then break; fi
+              if [ "$i" != 3 ]; then sleep $((i * 5)); fi
+            done
+          done < parts.txt
+          ls -l parts
+
+      - name: Build
+        id: build
+        if: steps.gate.outputs.go == 'true'
+        run: python tools/assemble_long.py build "$VID" --parts parts --out out
+
+      # every check passed: `queued` on main first (re-made on a fresh main per try; `skip` = no longer assembling)
+      - name: Save queued
+        id: queue
+        if: steps.gate.outputs.go == 'true' && steps.build.outcome == 'success'
+        run: |
+          bash tools/save_state.sh "Assemble-long: L$VID queued" \
+            python tools/assemble_long.py queued "$VID" --run "$RUN" --out "$RUNNER_TEMP/queued.json"
+          cat "$RUNNER_TEMP/queued.json"
+          action=$(jq -r '.action' "$RUNNER_TEMP/queued.json")
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          if [ "$action" != "queued" ]; then
+            echo "::notice::long/$VID is no longer assembling on main: nothing uploaded"
+          fi
+
+      - name: Upload to queue-long
+        id: upload
+        if: steps.queue.outputs.action == 'queued'
+        run: |
+          gh release view queue-long > /dev/null 2>&1 \
+            || gh release create queue-long --prerelease --title queue-long --notes "Long-video queue: <id>.mp4 + <id>.yml (+ <id>.jpg thumbnail) per long video. Posted automatically, then removed." \
+            || true
+          for i in 1 2 3; do
+            if gh release upload queue-long "out/L$VID.mp4" "out/L$VID.yml" "out/L$VID.jpg" --clobber < /dev/null; then
+              echo "::notice::L$VID queued in queue-long"; exit 0
+            fi
+            if [ "$i" != 3 ]; then sleep $((i * 10)); fi
+          done
+          echo "::error::upload of L$VID to queue-long failed after 3 tries"
+          exit 1
+
+      - name: Delete the parts from long-parts
+        if: steps.upload.outcome == 'success'
+        run: |
+          while read -r name; do
+            gh release delete-asset long-parts "$name" --yes < /dev/null \
+              || echo "::warning::could not delete $name from long-parts"
+          done < parts.txt
+
+      # a problem before queuing (missing part, bad probe, length, loudness, thumbnail, queue yml, crash), or the upload
+      # failed after `queued` was saved: hold the video with the reasons and open or update its issue. Not on a
+      # cancellation or timeout before queuing (the sweep re-dispatches those).
+      - name: Hold
+        if: >-
+          always() && steps.gate.outputs.go == 'true' && (
+          (!cancelled() && (steps.download.outcome == 'failure' || steps.build.outcome == 'failure' ||
+                            steps.queue.outcome == 'failure')) ||
+          (steps.queue.outputs.action == 'queued' && steps.upload.outcome != 'success') ||
+          steps.queue.outcome == 'cancelled')
+        env:
+          UPLOAD: ${{ steps.upload.outcome }}
+          QUEUED: ${{ steps.queue.outputs.action }}
+          QUEUE_STEP: ${{ steps.queue.outcome }}
+        run: |
+          : > "$RUNNER_TEMP/reasons.txt"
+          only=()
+          if [ "$QUEUE_STEP" = "cancelled" ] && [ "$QUEUED" != "queued" ]; then
+            # cancelled while saving `queued`: hold only if that push landed (queued by this run), else change nothing
+            only=(--if-queued)
+            echo "cancelled after \`queued\` was saved: nothing was uploaded (the parts are still in long-parts)" >> "$RUNNER_TEMP/reasons.txt"
+          elif [ "$QUEUED" = "queued" ]; then
+            echo "queued, but the upload to queue-long $UPLOAD (the parts are still in long-parts)" >> "$RUNNER_TEMP/reasons.txt"
+            for ext in mp4 yml jpg; do
+              gh release delete-asset queue-long "L$VID.$ext" --yes < /dev/null > /dev/null 2>&1 || true
+            done
+          elif [ -s out/problems.txt ]; then
+            cat out/problems.txt >> "$RUNNER_TEMP/reasons.txt"
+          else
+            echo "assembly failed before queuing (see $RUN_URL)" >> "$RUNNER_TEMP/reasons.txt"
+          fi
+          bash tools/save_state.sh "Assemble-long: L$VID held" \
+            python tools/assemble_long.py hold "$VID" --run "$RUN" --reasons-file "$RUNNER_TEMP/reasons.txt" \
+            "${only[@]}" --out "$RUNNER_TEMP/held.json"
+          cat "$RUNNER_TEMP/held.json"
+          if [ "$(jq -r '.action' "$RUNNER_TEMP/held.json")" != "held" ]; then
+            echo "::notice::long/$VID was not held (not assembling, or not queued by this run): nothing changed"; exit 1
+          fi
+          {
+            echo "Long video \`$VID\` was held at assembly ($RUN_URL):"
+            echo
+            sed 's/^/- /' "$RUNNER_TEMP/reasons.txt"
+            echo
+            echo "state/render-long/$VID.json is \`held\`: the sweep does not dispatch it again. Fix the cause, then set the"
+            echo "status back to \`assembling\` and run assemble-long with video=$VID."
+          } > "$RUNNER_TEMP/issue.md"
+          bash tools/upsert_issue.sh "Long video $VID held at assembly" "$RUNNER_TEMP/issue.md" < /dev/null \
+            || echo "::warning::could not open or update the issue"
+          while read -r r; do
+            if [ -n "$r" ]; then echo "::error::$VID held: $r"; fi
+          done < "$RUNNER_TEMP/reasons.txt"
+          exit 1
+
+      - name: Summary
+        if: always() && steps.gate.outputs.go == 'true'
+        run: |
+          {
+            echo "### assemble-long $VID"
+            echo '```'
+            if [ -s out/problems.txt ]; then cat out/problems.txt; else echo "build: ${{ steps.build.outcome }}"; fi
+            echo "queued: ${{ steps.queue.outputs.action }}, upload: ${{ steps.upload.outcome }}"
+            echo '```'
+            if [ -f "out/L$VID.yml" ]; then echo '```yaml'; cat "out/L$VID.yml"; echo '```'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
