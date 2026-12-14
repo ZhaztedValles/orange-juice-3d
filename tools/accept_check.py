@@ -51,8 +51,8 @@ Long videos (long/<NNN-slug>/, checked by tools/long_check.py): a branch that to
   Video.tsx there or is `held` in state/render-long/<id>.json; each such chapter passes `long_check --stage chapter:<N>`
   and is rendered after the merge (--long-out). A whole existing folder may be deleted only when its coded ledger entry
   becomes `dropped` in the same diff. Frozen, never changed: the sample 000-sample, a folder whose story.yml on main says
-  `posted: true`, whose state/posted-long/L<NNN>-<slug>.json exists on main, whose render-long status is queued or
-  dropped, or whose story.yml or render state on main cannot be read.
+  `posted: true`, whose state/posted-long/L<NNN>-<slug>.json exists on main, whose render-long status is
+  assembling, queued or dropped, or whose story.yml or render state on main cannot be read.
 """
 import json
 import re
@@ -79,7 +79,7 @@ LONG_CODE_RE = re.compile(r"ch([1-9]\d?)/([\w.-]+\.(?:ts|tsx|json))", re.ASCII)
 LONG_START_ONLY = ("chapter.json", "words.json")     # written with the voice at the start stage, never by a chapter
 LONG_CODED_RE = re.compile(r"ch([1-9]\d?)/Video\.tsx", re.ASCII)
 LONG_CHAPTER_RE = re.compile(r"ch([1-9]\d?)/.+", re.ASCII)
-LONG_FROZEN_STATUSES = ("queued", "dropped")
+LONG_FROZEN_STATUSES = ("assembling", "queued", "dropped")   # assembling: every chapter passed, the final cut is being made
 
 
 def branch_ok(ref):

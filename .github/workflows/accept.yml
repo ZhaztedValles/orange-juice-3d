@@ -241,14 +241,16 @@ jobs:
           # lines: "<id> <FRAMES>" (a Short, oj-<id>) or "long <id> ch<N> <FRAMES>" (a long chapter, ojl-<id>-ch<N>)
           while read -r a b c d; do
             if [ "$a" = long ]; then
+              # each part on its own: <NNN-slug>, ch<N>, FRAMES (never the Shorts id pattern on the joined name)
+              if [[ ! "$b" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ || ! "$c" =~ ^ch[1-9][0-9]?$ || ! "$d" =~ ^[0-9]+$ ]]; then
+                echo "bad videos.txt line" | tee -a "$RUNNER_TEMP/problems.txt"; exit 1
+              fi
               id="$b-$c" frames="$d" comp="ojl-$b-$c" props=()
-              if [[ ! "$b" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ || ! "$c" =~ ^ch[1-9][0-9]?$ ]]; then id=""; fi
             else
+              if [[ ! "$a" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ || ! "$b" =~ ^[0-9]+$ || -n "$c" ]]; then
+                echo "bad videos.txt line" | tee -a "$RUNNER_TEMP/problems.txt"; exit 1
+              fi
               id="$a" frames="$b" comp="oj-$a" props=(--props='{"captions":false}')
-              if [ -n "$c" ]; then id=""; fi
-            fi
-            if [[ ! "$id" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ || ! "$frames" =~ ^[0-9]+$ ]]; then
-              echo "bad videos.txt line" | tee -a "$RUNNER_TEMP/problems.txt"; exit 1
             fi
             left=$((deadline - SECONDS))
             if [ "$left" -le 0 ]; then echo "smoke stills ran out of time before $id" >> "$RUNNER_TEMP/problems.txt"; exit 1; fi
@@ -449,13 +451,27 @@ jobs:
           elif [ "$rc" != 1 ]; then
             echo "::error::git diff failed"; exit 1
           else
+            # every chapter is tried (3 tries each); the ones that still fail are listed, the step fails at the end.
+            # The branch is already merged: the Summary never counts this as a content rejection.
+            : > "$RUNNER_TEMP/long-failed.txt"
             while read -r chapter; do
               if [[ ! "$chapter" =~ ^[0-9]{3}-[a-z0-9-]{3,50}/ch[1-9][0-9]?$ ]]; then
-                echo "::error::bad long.txt line"; exit 1
+                echo "bad long.txt line" | tee -a "$RUNNER_TEMP/problems.txt"
+                echo "(bad line)" >> "$RUNNER_TEMP/long-failed.txt"
+                continue
               fi
               echo "render-long.yml: $chapter"
-              gh workflow run render-long.yml -f chapter="$chapter" --ref main
+              ok=""
+              for i in 1 2 3; do
+                if gh workflow run render-long.yml -f chapter="$chapter" --ref main; then ok=1; break; fi
+                if [ "$i" != 3 ]; then sleep $((i * 5)); fi
+              done
+              if [ -z "$ok" ]; then
+                echo "$chapter" >> "$RUNNER_TEMP/long-failed.txt"
+                echo "render-long dispatch failed after 3 tries: $chapter" | tee -a "$RUNNER_TEMP/problems.txt"
+              fi
             done < "$RUNNER_TEMP/long.txt"
+            if [ -s "$RUNNER_TEMP/long-failed.txt" ]; then exit 1; fi
           fi
 
       # Last, so a failed push or dispatch leaves the branch for the next run (which finds main up to date and
@@ -499,10 +515,10 @@ jobs:
             elif [ "$PUSHED" != "success" ]; then
               echo "### Merge failed for \`$BRANCH\`, not for its content - main unchanged, branch kept, attempt $ATTEMPT for this sha: counted; parked after 5, until then the next scheduled run retries"
             elif [ "$DISPATCHED" != "success" ]; then
-              if [ -s "$RUNNER_TEMP/long.txt" ]; then
-                echo "### \`$BRANCH\` merged into main; a long render dispatch failed - re-run each chapter below by hand: \`gh workflow run render-long.yml -f chapter=<id>/ch<N> --ref main\` (the next Accept run does NOT)"
+              if [ -s "$RUNNER_TEMP/long-failed.txt" ]; then
+                echo "### \`$BRANCH\` merged into main; these long render dispatches failed after 3 tries each - re-run each by hand: \`gh workflow run render-long.yml -f chapter=<id>/ch<N> --ref main\` (the next Accept run does NOT)"
                 echo '```'
-                cat "$RUNNER_TEMP/long.txt"
+                cat "$RUNNER_TEMP/long-failed.txt"
                 echo '```'
               else
                 echo "### \`$BRANCH\` merged into main; the render dispatch failed - re-run it: \`gh workflow run render.yml --ref main\` (the next Accept run also does, as the branch is kept)"

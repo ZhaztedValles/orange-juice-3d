@@ -884,7 +884,7 @@ def test_long_state_of():
     assert accept_check.long_state_of(story, None, False) == {"frozen": "", "held": set()}
     rs = {"chapters": {"1": {"status": "passed"}, "2": {"status": "held"}, "x": {"status": "held"}}, "status": "building"}
     assert accept_check.long_state_of(story, rs, False) == {"frozen": "", "held": {2}}
-    for st in ("queued", "dropped"):
+    for st in ("assembling", "queued", "dropped"):
         assert accept_check.long_state_of(story, dict(rs, status=st), False)["frozen"]
     assert accept_check.long_state_of(story, rs, True)["frozen"]                       # posted-long marker
     assert accept_check.long_state_of('title: "x"\nposted: true\n', None, False)["frozen"]
@@ -892,6 +892,17 @@ def test_long_state_of():
     assert accept_check.long_state_of("- [unclosed", None, False)["frozen"]
     assert accept_check.long_state_of(story, "unreadable", False)["frozen"]
     assert accept_check.long_state_of(story, {"chapters": []}, False)["frozen"]
+
+
+def test_long_assembling_folder_frozen():
+    """every chapter passed and the final cut is being made: no chapter change, no drop"""
+    rs = {"chapters": {"1": {"status": "passed"}, "2": {"status": "held"}}, "status": "assembling"}
+    state = dict(LONG_STATE, **{"002-build-one": accept_check.long_state_of('title: "x"\n', rs, False)})
+    errs = lprobs(("A", "long/002-build-one/ch3/Video.tsx"), state=state)
+    assert errs == ["the writer may not change long/002-build-one: it is frozen (render-long status assembling)"]
+    assert lprobs(("M", "long/002-build-one/ch2/Video.tsx"), state=state) == errs        # not even the held chapter
+    files = sorted(LONG_MAIN["002-build-one"])
+    assert lprobs(*[("D", f"long/002-build-one/{f}") for f in files], ("M", "stories/ledger.yml"), state=state) == errs
 
 
 def test_shorts_paths_unchanged_by_long_rules():
