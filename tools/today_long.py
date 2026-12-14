@@ -459,7 +459,7 @@ def load_base(git, ref):
     code_times = {}
     for fid, st in render.items():
         for n, _ in _held(st):
-            t = git("log", "-1", "--format=%cI", ref, "--", f"long/{fid}/ch{n}/").strip()
+            t = git("log", "-1", "--first-parent", "--format=%cI", ref, "--", f"long/{fid}/ch{n}/").strip()   # Accept's merge time, not the writer's clock
             if t:
                 code_times.setdefault(fid, {})[n] = t
     return {"long_dirs": long_dirs, "render_long": render, "posted_long": posted,
