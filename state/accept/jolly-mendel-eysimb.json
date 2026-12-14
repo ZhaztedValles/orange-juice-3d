@@ -1,0 +1,7 @@
+{
+ "branch": "claude/jolly-mendel-eysimb",
+ "sha": "0b70171af6721acde3080d3175b3eb12f1eccf0f",
+ "attempts": 1,
+ "parked": true,
+ "reason": "pytest"
+}
