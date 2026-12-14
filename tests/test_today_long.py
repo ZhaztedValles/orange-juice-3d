@@ -17,7 +17,8 @@ NAPOLEON = {"title": "The Rise of Napoleon", "kind": "rise", "posted": True,
 
 
 def story(kind="mystery", n=4):
-    return {"title": "T", "kind": kind, "chapters": [{"n": i, "title": f"c{i}", "seconds": 100} for i in range(1, n + 1)]}
+    chapters = [{"n": i, "title": f"c{i}", "seconds": 100} for i in range(1, n + 1)]
+    return {"title": "T", "kind": kind, "chapters": chapters}
 
 
 def base_dirs(**extra):
@@ -187,6 +188,39 @@ def test_summary_names_action_id_chapter_kind_number_and_steps():
         assert words in s
 
 
+def test_a_merged_fix_waiting_for_its_render_is_not_fixed_again():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3, 4}}})
+    render = {"002-lost-ship": {"status": "building", "chapters": {"2": ch("held", 1, RECENT)}}}
+    newer = {"002-lost-ship": {2: (NOW - timedelta(hours=1)).isoformat()}}
+    older = {"002-lost-ship": {2: (NOW - timedelta(hours=5)).isoformat()}}
+    p = today_long.plan(dirs, render, [], {"L001-napoleon-rise"}, {}, NOW, code_times=newer)
+    assert p["action"] == "start"
+    p = today_long.plan(dirs, render, [], {"L001-napoleon-rise"}, {}, NOW, code_times=older)
+    assert (p["action"], p["chapter"]) == ("fix", 2)
+
+
+def test_a_merged_fix_restarts_the_stale_clock():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3, 4}}})
+    render = {"002-lost-ship": {"status": "building",
+                                "chapters": {"2": ch("held", 1, (NOW - timedelta(days=5)).isoformat())}}}
+    newer = {"002-lost-ship": {2: (NOW - timedelta(days=1)).isoformat()}}
+    p = today_long.plan(dirs, render, [], {"L001-napoleon-rise"}, {}, NOW, code_times=newer)
+    assert p["action"] == "start"
+
+
+def test_a_claimed_drop_falls_through_to_other_videos():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1}},
+                        "003-big-fire": {"story": story("disaster"), "coded": {1}}})
+    render = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 2)}}}
+    p = plan(dirs=dirs, render=render, claims={"drops": ["002-lost-ship"]})
+    assert (p["action"], p["id"], p["chapter"]) == ("code", "003-big-fire", 2)
+
+
+def test_paused_plans_nothing():
+    p = today_long.plan(base_dirs(), {}, [], {"L001-napoleon-rise"}, {}, NOW, paused=True)
+    assert (p["action"], p["reason"]) == ("none", "paused")
+
+
 # ---------------------------------------------------------------- claims(): a real repo with a fake origin
 
 def _git(cwd, *args):
@@ -212,6 +246,10 @@ def _branch(work, name, files, delete=()):
     return _git(work, "rev-parse", name).strip()
 
 
+STORY_YML = ("title: T\nkind: mystery\nchapters:\n  - {n: 1, title: a, seconds: 100}\n"
+             "  - {n: 2, title: b, seconds: 100}\n  - {n: 3, title: c, seconds: 100}\n")
+
+
 @pytest.fixture
 def repos(tmp_path):
     origin, work = tmp_path / "origin.git", tmp_path / "work"
@@ -220,7 +258,8 @@ def repos(tmp_path):
     _git(work, "config", "user.email", "t@example.com")
     _git(work, "config", "user.name", "t")
     _git(work, "config", "core.autocrlf", "false")
-    _write(work / "long/002-lost-ship/story.yml", "title: T\n")
+    _write(work / "long/002-lost-ship/story.yml", STORY_YML)
+    _write(work / "long/002-lost-ship/ch1/Video.tsx", "export const FRAMES = 1;\n")
     _write(work / "long/002-lost-ship/ch1/SCRIPT.md", "x\n")
     _write(work / "long/002-lost-ship/ch2/SCRIPT.md", "x\n")
     _write(work / "long/003-big-fire/story.yml", "title: T\n")
@@ -245,18 +284,32 @@ def test_claims_reads_chapters_starts_and_drops(repos):
     assert c["branches"] == ["claude/code-ch2", "claude/drop-3", "claude/start-4"]
 
 
+def _park(work, branch, sha):
+    _write(work / f"state/accept/{branch.split('/', 1)[1]}.json",
+           json.dumps({"branch": branch, "sha": sha, "attempts": 1, "parked": True, "reason": "r"}))
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", f"park {branch}")
+
+
 def test_claims_skip_a_branch_parked_at_its_sha_and_a_merged_one(repos):
     _, work = repos
     sha = _branch(work, "claude/rejected", {"long/002-lost-ship/ch1/Video.tsx": "x\n"})
     _branch(work, "claude/merged", {"long/002-lost-ship/ch2/Video.tsx": "x\n"})
     _git(work, "merge", "-q", "--no-ff", "-m", "Accept claude/merged", "claude/merged")
-    _write(work / "state/accept/rejected.json",
-           json.dumps({"branch": "claude/rejected", "sha": sha, "attempts": 1, "parked": True, "reason": "r"}))
+    _park(work, "claude/rejected", sha)
     assert today_long.claims(work)["chapters"] == {}
-    # pushed again: a live claim
-    _write(work / "state/accept/rejected.json",
-           json.dumps({"branch": "claude/rejected", "sha": "0" * 40, "attempts": 1, "parked": True, "reason": "r"}))
+    _park(work, "claude/rejected", "0" * 40)        # pushed again: a live claim
     assert today_long.claims(work)["chapters"] == {"002-lost-ship": {1}}
+
+
+def test_a_parked_drop_still_claims_and_a_parked_start_still_counts_its_number(repos):
+    _, work = repos
+    drop = _branch(work, "claude/drop-2", {}, delete=["long/002-lost-ship"])
+    start = _branch(work, "claude/start-5", {"long/005-new-one/story.yml": "title: N\n"})
+    _park(work, "claude/drop-2", drop)
+    _park(work, "claude/start-5", start)
+    c = today_long.claims(work)
+    assert c["drops"] == ["002-lost-ship"] and c["starts"] == [] and 5 in c["numbers"]
 
 
 def test_claims_with_no_branches_are_empty(repos):
@@ -283,10 +336,147 @@ def test_claims_fail_when_a_fetch_fails():
 
 
 def test_main_fails_safe_when_claims_raise(monkeypatch, capsys):
-    def boom(repo):
+    def boom(repo, **kw):
         raise RuntimeError("network down")
     monkeypatch.setattr(today_long, "claims", boom)
     monkeypatch.setattr(today_long.today, "queue_names", lambda store, url=None: [])
     assert today_long.main(["--json"]) == 0
     p = json.loads(capsys.readouterr().out)
     assert p["action"] == "none" and "network down" in p["reason"]
+
+
+def test_main_reads_nothing_it_cannot_and_says_none(monkeypatch, capsys):
+    monkeypatch.setattr(today_long, "claims", lambda repo, **kw: {})
+    monkeypatch.setattr(today_long.today, "queue_names", lambda store, url=None: [])
+    def bad(git, ref):
+        raise ValueError("ledger.yml is not valid YAML")
+    monkeypatch.setattr(today_long, "load_base", bad)
+    assert today_long.main(["--json"]) == 0
+    p = json.loads(capsys.readouterr().out)
+    assert p["action"] == "none" and "ledger.yml is not valid YAML" in p["reason"]
+
+
+def test_main_plans_from_head_of_a_repo(repos, monkeypatch, capsys):
+    _, work = repos
+    monkeypatch.setattr(today_long.today, "queue_names", lambda store, url=None: [])
+    _branch(work, "claude/code-ch2", {"long/002-lost-ship/ch2/Video.tsx": "x\n"})
+    assert today_long.main(["--json"], repo=work) == 0
+    p = json.loads(capsys.readouterr().out)
+    assert (p["action"], p["id"], p["chapter"], p["number"]) == ("code", "002-lost-ship", 3, 4)
+    _write(work / "config.yml", "paused: true\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "pause")
+    today_long.main(["--json"], repo=work)
+    assert json.loads(capsys.readouterr().out)["reason"] == "paused"
+
+
+# ---------------------------------------------------------------- --still-mine
+
+def _mine(work, capsys, *words):
+    rc = today_long.main(["--still-mine", *words], repo=work)
+    return rc, capsys.readouterr().out.strip()
+
+
+@pytest.fixture
+def mine(repos):
+    """the run's own branch claude/me (pushed), checked out"""
+    _, work = repos
+    _git(work, "checkout", "-q", "-b", "claude/me", "main")
+    _write(work / "long/002-lost-ship/ch2/Video.tsx", "x\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "me")
+    _git(work, "push", "-q", "origin", "claude/me")      # its own claim is never counted against it
+    return work
+
+
+def _on_main(work, files=None, delete=()):
+    """commit on main, push it, and go back to claude/me (whose working tree must not matter)"""
+    _git(work, "checkout", "-q", "main")
+    for rel, text in (files or {}).items():
+        _write(work / rel, text)
+    for rel in delete:
+        _git(work, "rm", "-q", "-r", rel)
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "main moves")
+    _git(work, "push", "-q", "origin", "main")
+    _git(work, "checkout", "-q", "claude/me")
+
+
+def _other(work, name, files, delete=()):
+    _git(work, "checkout", "-q", "-b", name, "main")
+    for rel, text in files.items():
+        _write(work / rel, text)
+    for rel in delete:
+        _git(work, "rm", "-q", "-r", rel)
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", name)
+    _git(work, "push", "-q", "origin", name)
+    _git(work, "checkout", "-q", "claude/me")
+
+
+def test_still_mine_code(mine, capsys):
+    assert _mine(mine, capsys, "code", "002-lost-ship", "2") == (0, "still yours")
+    rc, out = _mine(mine, capsys, "code", "002-lost-ship", "1")
+    assert rc == 1 and "already coded" in out
+    _other(mine, "claude/other", {"long/002-lost-ship/ch2/Video.tsx": "y\n"})
+    rc, out = _mine(mine, capsys, "code", "002-lost-ship", "2")
+    assert rc == 1 and "another branch claims chapter 2" in out
+
+
+def test_still_mine_code_sees_origin_main_not_the_working_tree(mine, capsys):
+    _on_main(mine, {"long/002-lost-ship/ch2/Video.tsx": "merged\n"})
+    rc, out = _mine(mine, capsys, "code", "002-lost-ship", "2")
+    assert rc == 1 and "already coded on origin/main" in out
+
+
+def test_still_mine_start(mine, capsys):
+    assert _mine(mine, capsys, "start", "004") == (0, "still yours")
+    rc, out = _mine(mine, capsys, "start", "003")
+    assert rc == 1 and "number 003 is taken" in out
+    _other(mine, "claude/other", {"long/004-rival/story.yml": "title: R\n"})
+    rc, out = _mine(mine, capsys, "start", "005")
+    assert rc == 1 and "another branch is starting" in out
+    rc, out = _mine(mine, capsys, "start", "004")
+    assert rc == 1 and "number 004 is taken" in out
+
+
+def test_still_mine_start_sees_a_number_merged_on_origin_main(mine, capsys):
+    _on_main(mine, {"long/004-rival/story.yml": "title: R\n"})
+    rc, out = _mine(mine, capsys, "start", "004")
+    assert rc == 1 and "taken" in out
+
+
+def test_still_mine_drop(mine, capsys):
+    assert _mine(mine, capsys, "drop", "002-lost-ship") == (0, "still yours")
+    _other(mine, "claude/other", {}, delete=["long/002-lost-ship"])
+    rc, out = _mine(mine, capsys, "drop", "002-lost-ship")
+    assert rc == 1 and "another branch drops" in out
+
+
+def test_still_mine_drop_of_a_folder_gone_from_origin_main(mine, capsys):
+    _on_main(mine, delete=["long/002-lost-ship"])
+    rc, out = _mine(mine, capsys, "drop", "002-lost-ship")
+    assert rc == 1 and "not on origin/main" in out
+
+
+def test_still_mine_fix(mine, capsys):
+    held = {"status": "building", "chapters": {"1": {"status": "held", "attempts": 1, "reasons": ["r"],
+                                                    "updated": datetime.now(timezone.utc).isoformat()}}}
+    rc, out = _mine(mine, capsys, "fix", "002-lost-ship", "1")
+    assert rc == 1 and "no longer held" in out
+    _on_main(mine, {"state/render-long/002-lost-ship.json": json.dumps(held)})
+    assert _mine(mine, capsys, "fix", "002-lost-ship", "1") == (0, "still yours")
+    # another run's fix merged after the hold (commit times have 1 s resolution: backdate the hold)
+    held["chapters"]["1"]["updated"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    _on_main(mine, {"state/render-long/002-lost-ship.json": json.dumps(held),
+                    "long/002-lost-ship/ch1/Video.tsx": "export const FRAMES = 2;\n"})
+    rc, out = _mine(mine, capsys, "fix", "002-lost-ship", "1")
+    assert rc == 1 and "already merged" in out
+
+
+def test_still_mine_errors_exit_1(mine, capsys, tmp_path):
+    rc, out = _mine(mine, capsys, "code", "002-lost-ship")
+    assert rc == 1 and "usage" in out
+    _git(mine, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
+    rc, out = _mine(mine, capsys, "code", "002-lost-ship", "2")
+    assert rc == 1 and out.startswith("not yours: cannot check")

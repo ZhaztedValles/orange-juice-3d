@@ -96,8 +96,9 @@ PUBLIC_RELEASE_LONG = PUBLIC_RELEASE + "-long"      # the queue-long release (to
 
 
 def queue_names(store, fetch=None, url=PUBLIC_RELEASE):
-    """Asset names of the queue release (`url`: its public API address; PUBLIC_RELEASE_LONG for queue-long). The repo is public, so when `gh` is missing or not logged in (as in the
-    writer's cloud session) the names are read from the public API without a token; a 404 is an empty queue."""
+    """Asset names of the queue release (`url`: its public API address; PUBLIC_RELEASE_LONG for queue-long). The
+    repo is public, so when `gh` is missing or not logged in (as in the writer's cloud session) the names are read
+    from the public API without a token; a 404 is an empty queue."""
     try:
         return store.names()
     except (RuntimeError, OSError) as e:

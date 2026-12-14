@@ -1,39 +1,55 @@
 """What this run of the long writer does: drop, fix, code a chapter, start a new long video, or nothing.
 
-Usage: python tools/today_long.py [--json]
-Run from the repo root, on a fresh checkout of main, BEFORE committing anything. Prints a short summary that ends with
-the exact next steps (or the plan as JSON with --json). It reads long/, state/render-long, state/posted-long,
-stories/ledger.yml, the `queue-long` release asset names (like tools/today.py reads `queue`; OJ_LOCAL_QUEUE overrides
-it, see autopilot/store.py), and the unmerged writer branches on origin (claims, below).
+Usage:
+  python tools/today_long.py [--json]
+      the plan. Run from the repo root, on a fresh checkout of main, BEFORE committing anything. Prints a short summary
+      that ends with the exact next steps (or the plan as JSON with --json); always exits 0 (anything that cannot be
+      read gives `none` with the reason). It reads, at HEAD (via git, so HEAD must be main as checked out): long/,
+      state/render-long, state/posted-long, state/accept, stories/ledger.yml and config.yml (`paused: true` -> none);
+      the `queue-long` release asset names (like tools/today.py reads `queue`; OJ_LOCAL_QUEUE overrides it, see
+      autopilot/store.py); and the unmerged writer branches on origin (claims, below).
+  python tools/today_long.py --still-mine code|fix <id> <N> | start <NNN> | drop <id> [--branch NAME]
+      right before pushing: is the plan's target still free? Runs `git fetch origin`, reads the same facts from
+      origin/main (git show / ls-tree, never the working tree) and the claims of every writer branch except this run's
+      own (NAME, default the current branch). Prints `still yours` (exit 0), or the reason it is not (exit 1; any
+      error also exits 1). Free means: code - the chapter is in story.yml and still has no Video.tsx; fix - it is still
+      held (fewer than 2 attempts, no newer fix merged); either way the video is still in progress and no other branch
+      claims the chapter or drops the video. start - NNN is above every long number on origin/main and on the other
+      branches, and no other branch starts a video. drop - the folder is still in progress on origin/main and no other
+      branch drops it.
 
 The order (spec "What each long-writer run does"); within a step the lowest folder id, then the lowest chapter, wins:
-  0. drop  a video in progress with a chapter held twice (attempts >= 2), or held and not re-rendered for 3 days
-           (the Shorts' STALE_AFTER rule: a fix that never merges would otherwise hold the line forever): the run sets
-           the video's ledger entry to `dropped` with a reason, deletes the whole folder long/<id>/, and commits only
-           that, in its own branch (Accept allows a whole-folder delete when the ledger entry turns `dropped`).
-           Drop comes FIRST: it is quick and frees a place in the line, so step 3 can start the replacement sooner.
-           A video already being dropped on an unmerged branch is skipped.
-  1. fix   a held chapter with fewer than 2 attempts, not claimed: change only that chapter's code.
+  0. drop  a video in progress with a chapter held twice (attempts >= 2), or held and with no render and no merged
+           fix for 3 days (the Shorts' STALE_AFTER rule: a fix that never merges would otherwise hold the line
+           forever): the run sets the video's ledger entry to `dropped` with a reason, deletes the whole folder
+           long/<id>/, and commits only that, in its own branch (Accept allows a whole-folder delete when the ledger
+           entry turns `dropped`). Drop comes FIRST: it is quick and frees a place in the line, so step 3 can start the
+           replacement sooner. A video whose drop is already claimed (by an open branch, or one Accept parked) is
+           skipped, and the plan goes on to the other videos.
+  1. fix   a held chapter with fewer than 2 attempts, not claimed, and with no fix merged since it was held (the newest
+           commit touching long/<id>/ch<N>/ on main is not later than the chapter state's `updated`: until the
+           re-render writes the state, a merged fix is waiting for its render, not for another fix).
   2. code  the lowest chapter without ch<N>/Video.tsx of a video in progress, not claimed.
   3. start fewer than 2 long videos queued or in progress, and no unmerged branch starting one: number = the highest
-           long number on main, on the branches, in the ledger and in the posted markers + 1 (a dropped video's
-           number is never reused), kind = LONG_KINDS[(number - 1) % 7].
+           long number on main, on the branches (parked ones too), in the ledger and in the posted markers + 1 (a
+           dropped video's number is never reused), kind = LONG_KINDS[(number - 1) % 7].
   4. none
 "In progress": a long/<NNN-slug>/ folder on main with a story.yml, not posted (no state/posted-long/L<id>.json, no
 `posted: true`), whose state/render-long/<id>.json status is missing or `building`. For step 3 "queued or in
-progress" counts every long video that is not posted and not dropped: the folders in progress, the folders that are
-`assembling` or `queued` (or whose story.yml / render state cannot be read: fail safe), and the queue-long videos
-(<L-id>.mp4) not yet posted. When the queue-long release cannot be read, nothing is started.
+progress" counts every long video that is not posted, not dropped and not being dropped: the folders in progress, the
+folders that are `assembling` or `queued` (or whose story.yml / render state cannot be read: fail safe), and the
+queue-long videos (<L-id>.mp4) not yet posted. When the queue-long release cannot be read, nothing is started.
 
 Claims (runs every 2 h can overlap): every writer branch on origin (refs/heads/claude/*, not claude/smoke-*; as
-tools/accept_check.py finds them), except one that Accept parked at its current sha (state/accept/<slug>.json: it never
-merges until pushed again), is fetched and diffed against HEAD (`git diff HEAD...<branch>`). A branch that changes
-chapter code (ch<N>/<file>.ts|tsx|json, not chapter.json / words.json) of a folder on main claims that chapter; one
-that adds long/<id>/story.yml claims a start (and its number counts for numbering); one that deletes long/<id>/story.yml
-claims a drop of that video. When the claims cannot be read (ls-remote, fetch or a merge base fails), the plan is
+tools/accept_check.py finds them) is fetched and diffed against the base (`git diff <base>...<branch>`). A branch that
+changes chapter code (ch<N>/<file>.ts|tsx|json, not chapter.json / words.json) of a folder claims that chapter; one
+that adds long/<id>/story.yml claims a start; one that deletes long/<id>/story.yml claims a drop of that video. A
+branch Accept parked at its current sha (state/accept/<slug>.json on the base) never merges until pushed again, so its
+chapter and start claims do not count - but its drop claim does (a drop that keeps failing must not be retried every
+run) and so do its long numbers. When the claims cannot be read (ls-remote, fetch or a merge base fails), the plan is
 `none` with that reason: doing nothing is safe, a duplicate is not.
 
-plan() is pure; claims() and the loaders do the I/O.
+plan() and still_mine() are pure; claims() and load_base() do the I/O.
 """
 import argparse
 import json
@@ -49,6 +65,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "autopilot"))
 import accept_check  # noqa: E402
+import ledger  # noqa: E402
 import today  # noqa: E402
 from ledger import LONG_KINDS  # noqa: E402
 
@@ -56,15 +73,26 @@ FIX_ATTEMPTS = 2            # a chapter held this many times drops the whole lon
 MAX_ACTIVE = 2              # start a new long video only while fewer than this many are queued or in progress
 FOLDER_RE = re.compile(r"(\d{3})-[a-z0-9-]{3,50}", re.ASCII)
 LONG_ID_RE = re.compile(r"L(\d{3})-[a-z0-9-]+", re.ASCII)
-CODED_RE = re.compile(r"ch([1-9]\d?)", re.ASCII)
+CODED_RE = re.compile(r"ch([1-9]\d?)/Video\.tsx", re.ASCII)
+CH_KEY_RE = re.compile(r"[1-9]\d?", re.ASCII)
 IN_PROGRESS = (None, "building")
 NOT_ACTIVE = ("dropped",)
+ORIGIN_MAIN = "refs/remotes/origin/main"
 
 
 def _num(x, rx):
     """the number of `x` when it fully matches `rx` (group 1), else None"""
     m = rx.fullmatch(x) if isinstance(x, str) else None
     return int(m.group(1)) if m else None
+
+
+def _when(x):
+    """an aware datetime from an ISO time (naive = UTC), or None"""
+    try:
+        t = datetime.fromisoformat(str(x))
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
 def _chapter_numbers(story):
@@ -89,38 +117,39 @@ def _status(st):
     return st.get("status")
 
 
-def _result(action, reason, number, kind, vid=None, chapter=None, **extra):
-    out = {"action": action, "id": vid, "chapter": chapter, "kind": kind, "number": number, "reason": reason}
-    out.update(extra)
-    out["steps"] = steps(out)
-    return out
+def _held(state):
+    """[(n, chapter state)] of the held chapters of one render-long state, lowest first"""
+    chs = (state.get("chapters") if isinstance(state, dict) else None) or {}
+    out = [(int(n), c) for n, c in chs.items()
+           if isinstance(c, dict) and c.get("status") == "held" and CH_KEY_RE.fullmatch(str(n))]
+    return sorted(out, key=lambda x: x[0])
 
 
-def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, now=None, ledger_ids=()) -> dict:
-    """This run's plan. Pure: no I/O.
-    long_dirs = {folder id: {"story": dict (story.yml), None (no story.yml: ignored, like long/000-sample) or a str
-    (why it cannot be read), "coded": {chapter numbers with ch<N>/Video.tsx}}} of the folders on main;
-    render_long_state = {folder id: state/render-long JSON (anything not a dict = unreadable)};
-    queue_long_names = the queue-long asset names, or None when they cannot be read;
-    posted_long = the L<NNN>-<slug> ids with a state/posted-long marker;
-    claims = claims() (or {"error": why} when they cannot be read); ledger_ids = every ledger id (for numbering).
-    Returns {action: drop|fix|code|start|none, id, chapter, kind, number, reason, steps (+ held reasons)}: `number`
-    and, for start/none, `kind` are those of the next new long video; for drop/fix/code `kind` is the video's own."""
-    now = now or datetime.now(timezone.utc)
-    claims = claims or {}
-    posted_long = set(posted_long)
-    nums = [_num(x, FOLDER_RE) for x in long_dirs] + [x for x in claims.get("numbers") or [] if isinstance(x, int)]
-    nums += [_num(x, LONG_ID_RE) for x in list(ledger_ids) + list(posted_long)
-             + [n.rsplit(".", 1)[0] for n in (queue_long_names or [])]]     # Shorts ids (NNN-slug) never count
-    number = max([n for n in nums if n is not None], default=0) + 1
-    next_kind = LONG_KINDS[(number - 1) % len(LONG_KINDS)]
-    if claims.get("error"):
-        return _result("none", f"cannot read the claims of the open writer branches ({claims['error']}); doing "
-                               f"nothing rather than risk a duplicate", number, next_kind)
-    claimed = {k: set(v) for k, v in (claims.get("chapters") or {}).items()}
-    dropping = set(claims.get("drops") or ())
-    starting = sorted(claims.get("starts") or ())
+def _attempts(c):
+    try:
+        return int(c.get("attempts", 0))
+    except (TypeError, ValueError):
+        return FIX_ATTEMPTS         # unreadable: treat as used up
 
+
+def _fix_merged(code_times, fid, n, c):
+    """True when a commit touching long/<fid>/ch<n>/ on the base is newer than the held state (a fix waits to render)"""
+    code, held_at = _when((code_times.get(fid) or {}).get(n)), _when(c.get("updated"))
+    return code is not None and held_at is not None and code > held_at
+
+
+def _must_drop(code_times, fid, n, c, now):
+    """the reason the video must be dropped for its held chapter n, or "" """
+    if _attempts(c) >= FIX_ATTEMPTS:
+        return f"chapter {n} was held {_attempts(c)} times"
+    last = max([t for t in (_when(c.get("updated")), _when((code_times.get(fid) or {}).get(n))) if t], default=None)
+    if last is not None and now - last > today.STALE_AFTER:
+        return f"chapter {n} has been held with no render and no merged fix for over {today.STALE_AFTER.days} days"
+    return ""
+
+
+def _videos(long_dirs, render_long_state, posted_long, dropping):
+    """(active L-ids, folder ids in progress) on the base"""
     active, progress = set(), []
     for fid in sorted(long_dirs):
         info = long_dirs[fid] or {}
@@ -133,39 +162,67 @@ def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, no
         active.add(f"L{fid}")
         if isinstance(story, dict) and status in IN_PROGRESS:
             progress.append(fid)
+    return active, progress
+
+
+def _next_number(long_dirs, claims, ledger_ids, posted_long, queue_long_names):
+    nums = [_num(x, FOLDER_RE) for x in long_dirs] + [x for x in claims.get("numbers") or [] if isinstance(x, int)]
+    nums += [_num(x, LONG_ID_RE) for x in list(ledger_ids) + list(posted_long)
+             + [n.rsplit(".", 1)[0] for n in (queue_long_names or [])]]     # Shorts ids (NNN-slug) never count
+    return max([n for n in nums if n is not None], default=0) + 1
+
+
+def _result(action, reason, number, kind, vid=None, chapter=None, **extra):
+    out = {"action": action, "id": vid, "chapter": chapter, "kind": kind, "number": number, "reason": reason}
+    out.update(extra)
+    out["steps"] = steps(out)
+    return out
+
+
+def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, now=None, ledger_ids=(),
+         code_times=None, paused=False) -> dict:
+    """This run's plan. Pure: no I/O.
+    long_dirs = {folder id: {"story": dict (story.yml), None (no story.yml: ignored, like long/000-sample) or a str
+    (why it cannot be read), "coded": {chapter numbers with ch<N>/Video.tsx}}} of the folders on main;
+    render_long_state = {folder id: state/render-long JSON (anything not a dict = unreadable)};
+    queue_long_names = the queue-long asset names, or None when they cannot be read;
+    posted_long = the L<NNN>-<slug> ids with a state/posted-long marker;
+    claims = claims() (or {"error": why} when they cannot be read); ledger_ids = every ledger id (for numbering);
+    code_times = {folder id: {n: ISO time of the newest commit touching long/<id>/ch<n>/ on main}} (held chapters);
+    paused = config.yml `paused`.
+    Returns {action: drop|fix|code|start|none, id, chapter, kind, number, reason, steps (+ held reasons)}: `number`
+    and, for start/none, `kind` are those of the next new long video; for drop/fix/code `kind` is the video's own."""
+    now = now or datetime.now(timezone.utc)
+    claims = claims or {}
+    code_times = code_times or {}
+    posted_long = set(posted_long)
+    number = _next_number(long_dirs, claims, ledger_ids, posted_long, queue_long_names)
+    next_kind = LONG_KINDS[(number - 1) % len(LONG_KINDS)]
+    if paused:
+        return _result("none", "paused", number, next_kind)
+    if claims.get("error"):
+        return _result("none", f"cannot read the claims of the open writer branches ({claims['error']}); doing "
+                               f"nothing rather than risk a duplicate", number, next_kind)
+    claimed = {k: set(v) for k, v in (claims.get("chapters") or {}).items()}
+    dropping = set(claims.get("drops") or ())
+    starting = sorted(claims.get("starts") or ())
+    active, progress = _videos(long_dirs, render_long_state, posted_long, dropping)
 
     def kind_of(fid):
         k = long_dirs[fid]["story"].get("kind")
         return k if isinstance(k, str) else None
 
-    def held(fid):
-        """[(n, chapter state)] of the held chapters, lowest first"""
-        chs = (render_long_state.get(fid) or {}).get("chapters") or {}
-        out = []
-        for n, c in chs.items():
-            if isinstance(c, dict) and c.get("status") == "held" and re.fullmatch(r"[1-9]\d?", str(n), re.ASCII):
-                out.append((int(n), c))
-        return sorted(out, key=lambda x: x[0])
-
-    def attempts(c):
-        try:
-            return int(c.get("attempts", 0))
-        except (TypeError, ValueError):
-            return FIX_ATTEMPTS         # unreadable: treat as used up
-
-    # 0. drop
+    # 0. drop (a video whose drop is claimed is not in `progress`: the plan goes on to the others)
     for fid in progress:
-        for n, c in held(fid):
-            if attempts(c) >= FIX_ATTEMPTS or today._stale(c, now):
-                why = (f"chapter {n} was held {attempts(c)} times" if attempts(c) >= FIX_ATTEMPTS
-                       else f"chapter {n} has been held without a new render for over {today.STALE_AFTER.days} days")
+        for n, c in _held(render_long_state.get(fid)):
+            if why := _must_drop(code_times, fid, n, c, now):
                 return _result("drop", why, number, kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
     # 1. fix
     for fid in progress:
-        for n, c in held(fid):
-            if n not in claimed.get(fid, set()):
-                return _result("fix", f"chapter {n} is held ({attempts(c)} attempt(s)) and no open branch is fixing it",
-                               number, kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
+        for n, c in _held(render_long_state.get(fid)):
+            if n not in claimed.get(fid, set()) and not _fix_merged(code_times, fid, n, c):
+                return _result("fix", f"chapter {n} is held ({_attempts(c)} attempt(s)) and no open branch is "
+                                      f"fixing it", number, kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
     # 2. code
     for fid in progress:
         info = long_dirs[fid]
@@ -190,26 +247,77 @@ def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, no
                    number, next_kind)
 
 
+def still_mine(target, base, claims, now=None):
+    """(True, "") when the plan's target is still free on `base` (load_base() of origin/main) given the OTHER
+    branches' `claims`, else (False, why). target: ("code"|"fix", id, n) | ("start", number) | ("drop", id). Pure."""
+    now = now or datetime.now(timezone.utc)
+    if claims.get("error"):
+        return False, f"cannot read the claims of the other branches ({claims['error']})"
+    if base.get("paused"):
+        return False, "paused"
+    long_dirs, render = base["long_dirs"], base["render_long"]
+    action = target[0]
+    if action == "start":
+        number = int(target[1])
+        top = _next_number(long_dirs, claims, base["ledger_ids"], base["posted_long"], ()) - 1
+        if number <= top:
+            return False, f"number {number:03d} is taken: {top:03d} is on origin/main or another branch"
+        if claims.get("starts"):
+            return False, f"another branch is starting a long video ({', '.join(sorted(claims['starts']))})"
+        return True, ""
+    fid = target[1]
+    if fid not in long_dirs:
+        return False, f"long/{fid} is not on origin/main"
+    if fid in set(claims.get("drops") or ()):
+        return False, f"another branch drops long/{fid}"
+    _, progress = _videos(long_dirs, render, set(base["posted_long"]), ())
+    if fid not in progress:
+        return False, f"long/{fid} is no longer in progress on origin/main (posted, assembling, queued or dropped)"
+    if action == "drop":
+        return True, ""
+    n = int(target[2])
+    if n in set((claims.get("chapters") or {}).get(fid) or ()):
+        return False, f"another branch claims chapter {n} of long/{fid}"
+    if action == "code":
+        if n not in _chapter_numbers(long_dirs[fid]["story"]):
+            return False, f"long/{fid} has no chapter {n}"
+        if n in set(long_dirs[fid].get("coded") or ()):
+            return False, f"chapter {n} of long/{fid} is already coded on origin/main"
+        return True, ""
+    held = dict(_held(render.get(fid)))
+    if n not in held:
+        return False, f"chapter {n} of long/{fid} is no longer held"
+    if why := _must_drop(base.get("code_times") or {}, fid, n, held[n], now):
+        return False, f"long/{fid} must be dropped now ({why})"
+    if _fix_merged(base.get("code_times") or {}, fid, n, held[n]):
+        return False, f"a fix of chapter {n} of long/{fid} was already merged and waits for its render"
+    return True, ""
+
+
 def steps(p):
     """the exact next steps for the run, one or two sentences"""
     a, vid, n = p["action"], p["id"], p["chapter"]
+    check = "run `python tools/today_long.py --still-mine {}` right before pushing (exit 1: stop without pushing)"
     if a == "drop":
         return (f"Drop long/{vid}: in a branch of its own, set the ledger entry L{vid} to status `dropped` with "
-                f"reason \"{p['reason']}\", delete the whole folder long/{vid}/, commit only that, push, and stop.")
+                f"reason \"{p['reason']}\", delete the whole folder long/{vid}/, commit only that, "
+                f"{check.format(f'drop {vid}')}, push, and stop.")
     if a == "fix":
         return (f"Fix chapter {n} of long/{vid}: change only the code files in long/{vid}/ch{n}/ (.ts/.tsx/.json, "
                 f"never chapter.json or words.json) to cure the held reasons, run `python tools/long_check.py "
-                f"long/{vid} --stage chapter:{n}` until it prints ok, commit, push, and stop.")
+                f"long/{vid} --stage chapter:{n}` until it prints ok, commit, {check.format(f'fix {vid} {n}')}, "
+                f"push, and stop.")
     if a == "code":
         return (f"Code chapter {n} of long/{vid}: write long/{vid}/ch{n}/Video.tsx (and any other .ts/.tsx/.json "
                 f"code of that chapter only), run `python tools/long_check.py long/{vid} --stage chapter:{n}` until it "
-                f"prints ok, commit, push, and stop.")
+                f"prints ok, commit, {check.format(f'code {vid} {n}')}, push, and stop.")
     if a == "start":
         num = f"{p['number']:03d}"
         return (f"Start long video {num}, kind {p['kind']}: create long/{num}-<slug>/ with the start-stage files "
                 f"(story.yml with kind {p['kind']}, SCRIPT.md, meta.yml, shared/, every ch<N>/ script, voice and "
                 f"words, no chapter code) and the coded ledger entry L{num}-<slug>, run `python tools/long_check.py "
-                f"long/{num}-<slug> --stage start` until it prints ok, commit, push, and stop.")
+                f"long/{num}-<slug> --stage start` until it prints ok, commit, {check.format(f'start {num}')}, "
+                f"push, and stop.")
     return "Nothing to do this run: stop without creating a branch."
 
 
@@ -226,6 +334,13 @@ def summary(p):
 
 
 # ---------------------------------------------------------------- I/O
+
+def runner(repo):
+    """git(*args) -> stdout, run in `repo`; raises subprocess.CalledProcessError on failure"""
+    def git(*args):
+        return accept_check._git(*args, repo=Path(repo))
+    return git
+
 
 def branch_claims(changed):
     """{"chapters": {id: {n}}, "starts": [id], "drops": [id], "ids": [id]} of one branch's
@@ -246,107 +361,163 @@ def branch_claims(changed):
     return out
 
 
-def claims(repo, base="HEAD", git=None):
+def _files(git, ref, *paths):
+    """the file paths under `paths` at `ref`"""
+    return [p for p in git("ls-tree", "-r", "-z", "--name-only", ref, "--", *paths).split("\0") if p]
+
+
+def parked_at(git, ref):
+    """{slug: sha} of the branches parked by Accept, from state/accept/*.json at `ref`"""
+    out = {}
+    for p in _files(git, ref, "state/accept"):
+        if not p.endswith(".json"):
+            continue
+        try:
+            r = json.loads(git("show", f"{ref}:{p}"))
+        except ValueError:
+            continue
+        if isinstance(r, dict) and accept_check._is_parked(r) and isinstance(r.get("branch"), str) \
+                and accept_check.branch_ok(r["branch"]):
+            out[accept_check.slug(r["branch"])] = r.get("sha")
+    return out
+
+
+def claims(repo, base="HEAD", git=None, exclude=()):
     """{"chapters": {id: {n}}, "starts": [id], "drops": [id], "numbers": [long numbers on branches], "branches":
-    [names]} of the unmerged writer branches on origin; raises (RuntimeError, OSError, subprocess errors) when they
-    cannot be read. `git(*args) -> stdout` runs git in `repo` (tests may pass their own)."""
-    repo = Path(repo)
-    if git is None:
-        def git(*args):
-            return accept_check._git(*args, repo=repo)
+    [names]} of the unmerged writer branches on origin other than `exclude`, diffed against `base` (see the module
+    doc for parked branches); raises (RuntimeError, OSError, subprocess errors) when they cannot be read.
+    `git(*args) -> stdout` runs git in `repo` (tests may pass their own)."""
+    git = git or runner(repo)
     if git("rev-parse", "--is-shallow-repository").strip() == "true":
         git("fetch", "-q", "--no-tags", "--unshallow", "origin")
     names = []
     for ln in git("ls-remote", "--heads", "origin", "refs/heads/claude/*").splitlines():
         sha, _, ref = ln.partition("\t")
         name = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""
-        if accept_check.branch_ok(name) and re.fullmatch(r"[0-9a-f]{40}", sha):
+        if accept_check.branch_ok(name) and re.fullmatch(r"[0-9a-f]{40}", sha) and name not in exclude:
             names.append(name)
     names.sort()
     out = {"chapters": {}, "starts": [], "drops": [], "numbers": [], "branches": []}
     if not names:
         return out
     git("fetch", "-q", "--no-tags", "origin", *[f"+refs/heads/{n}:refs/remotes/origin/{n}" for n in names])
-    parked = accept_check.load_parked(repo / "state")
+    parked = parked_at(git, base)
     for name in names:
         sha = git("rev-parse", f"refs/remotes/origin/{name}^{{commit}}").strip()
-        if parked.get(accept_check.slug(name)) == sha:
-            continue                    # rejected by Accept at this sha: it never merges until pushed again
         try:
             git("merge-base", base, sha)
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"no merge base between {base} and {name}") from e
-        changed = accept_check.parse_name_status_z(git("diff", "-z", "--name-status", "--no-renames", f"{base}...{sha}"))
+        changed = accept_check.parse_name_status_z(
+            git("diff", "-z", "--name-status", "--no-renames", f"{base}...{sha}"))
         bc = branch_claims(changed)
         if not bc["ids"]:
             continue
         out["branches"].append(name)
+        out["numbers"] += [int(lid[:3]) for lid in bc["ids"]]
+        out["drops"] += bc["drops"]
+        if parked.get(accept_check.slug(name)) == sha:
+            continue            # parked at this sha: never merges until pushed again; only its drops and numbers count
         for lid, ns in bc["chapters"].items():
             out["chapters"].setdefault(lid, set()).update(ns)
         out["starts"] += bc["starts"]
-        out["drops"] += bc["drops"]
-        out["numbers"] += [int(lid[:3]) for lid in bc["ids"]]
     return out
 
 
-def load_long_dirs(root):
-    """long_dirs for plan() from <root>/long/"""
-    out = {}
-    d = Path(root) / "long"
-    for f in sorted(d.iterdir()) if d.is_dir() else []:
-        if not f.is_dir():
+def load_base(git, ref):
+    """the facts plan()/still_mine() need, read from commit `ref` with git (never the working tree):
+    {long_dirs, render_long, posted_long, ledger_ids, code_times, paused}; raises when ledger/config cannot be read"""
+    files = _files(git, ref, "long", "state/render-long", "state/posted-long", "stories/ledger.yml", "config.yml")
+    fileset = set(files)
+    long_dirs = {}
+    for p in files:
+        parts = p.split("/", 2)
+        if parts[0] != "long" or len(parts) < 3:
             continue
-        story_path = f / "story.yml"
-        if not story_path.exists():
-            story = None
-        else:
+        fid, rel = parts[1], parts[2]
+        info = long_dirs.setdefault(fid, {"story": None, "coded": set()})
+        if m := CODED_RE.fullmatch(rel):
+            info["coded"].add(int(m.group(1)))
+    for fid, info in long_dirs.items():
+        if f"long/{fid}/story.yml" in fileset:
             try:
-                story = yaml.safe_load(story_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, yaml.YAMLError) as e:
+                story = yaml.safe_load(git("show", f"{ref}:long/{fid}/story.yml"))
+            except yaml.YAMLError as e:
                 story = f"cannot read story.yml ({type(e).__name__})"
-            if not isinstance(story, (dict, str)):
-                story = "story.yml is not a mapping"
-        coded = {int(m.group(1)) for c in f.iterdir()
-                 if (m := CODED_RE.fullmatch(c.name)) and (c / "Video.tsx").is_file()}
-        out[f.name] = {"story": story, "coded": coded}
-    return out
+            info["story"] = story if isinstance(story, (dict, str)) else "story.yml is not a mapping"
+    render = {}
+    for p in files:
+        if p.startswith("state/render-long/") and p.endswith(".json"):
+            try:
+                render[Path(p).stem] = json.loads(git("show", f"{ref}:{p}"))
+            except ValueError:
+                render[Path(p).stem] = "unreadable"
+    posted = {Path(p).stem for p in files if p.startswith("state/posted-long/") and p.endswith(".json")}
+    entries = ledger.parse_list(git("show", f"{ref}:stories/ledger.yml"), "ledger.yml") \
+        if "stories/ledger.yml" in fileset else []
+    cfg = yaml.safe_load(git("show", f"{ref}:config.yml")) if "config.yml" in fileset else {}
+    code_times = {}
+    for fid, st in render.items():
+        for n, _ in _held(st):
+            t = git("log", "-1", "--format=%cI", ref, "--", f"long/{fid}/ch{n}/").strip()
+            if t:
+                code_times.setdefault(fid, {})[n] = t
+    return {"long_dirs": long_dirs, "render_long": render, "posted_long": posted,
+            "ledger_ids": [e.get("id") for e in entries if isinstance(e, dict)], "code_times": code_times,
+            "paused": isinstance(cfg, dict) and cfg.get("paused") is True}
 
 
-def load_render_long(root):
-    out = {}
-    d = Path(root) / "state" / "render-long"
-    for p in sorted(d.glob("*.json")) if d.is_dir() else []:
-        try:
-            out[p.stem] = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            out[p.stem] = "unreadable"
-    return out
+def _target(words):
+    """("code"|"fix", id, n) | ("start", n) | ("drop", id) from the --still-mine words; raises ValueError"""
+    if len(words) == 3 and words[0] in ("code", "fix") and FOLDER_RE.fullmatch(words[1]) \
+            and CH_KEY_RE.fullmatch(words[2]):
+        return words[0], words[1], int(words[2])
+    if len(words) == 2 and words[0] == "start" and re.fullmatch(r"\d{3}", words[1]):
+        return "start", int(words[1])
+    if len(words) == 2 and words[0] == "drop" and FOLDER_RE.fullmatch(words[1]):
+        return "drop", words[1]
+    raise ValueError("usage: --still-mine code|fix <NNN-slug> <N> | start <NNN> | drop <NNN-slug>")
 
 
-def main(argv):
+def _error(e):
+    return " ".join(str(e).split())[:200] or type(e).__name__
+
+
+def main(argv, repo=ROOT):
     ap = argparse.ArgumentParser(description="this run's plan for the long writer")
     ap.add_argument("--json", action="store_true", help="print JSON instead of a summary")
+    ap.add_argument("--still-mine", nargs="+", metavar="WORD", help="code|fix <id> <N> | start <NNN> | drop <id>")
+    ap.add_argument("--branch", help="this run's own branch (default: the current branch)")
     a = ap.parse_args(argv)
-    import ledger
-    from store import LONG_TAG, get_store
+    git = runner(repo)
+    if a.still_mine:
+        try:
+            target = _target(a.still_mine)
+            git("fetch", "-q", "--no-tags", "origin", f"+refs/heads/main:{ORIGIN_MAIN}")
+            base = load_base(git, ORIGIN_MAIN)
+            own = a.branch or git("rev-parse", "--abbrev-ref", "HEAD").strip()
+            ok, why = still_mine(target, base, claims(repo, base=ORIGIN_MAIN, git=git, exclude={own}))
+        except Exception as e:  # noqa: BLE001 - any error: not known to be free, so not yours
+            ok, why = False, f"cannot check ({_error(e)})"
+        print("still yours" if ok else f"not yours: {why}")
+        return 0 if ok else 1
     try:
+        from store import LONG_TAG, get_store
         names = today.queue_names(get_store(LONG_TAG), url=today.PUBLIC_RELEASE_LONG)
     except Exception as e:  # noqa: BLE001 - an unreadable queue only blocks a start
-        print(f"note: cannot read the queue-long release ({str(e)[:120]})", file=sys.stderr)
+        print(f"note: cannot read the queue-long release ({_error(e)[:120]})", file=sys.stderr)
         names = None
     try:
-        c = claims(ROOT)
+        c = claims(repo, git=git)
     except Exception as e:  # noqa: BLE001 - fail safe: no claims, no work
-        c = {"error": " ".join(str(e).split())[:200] or type(e).__name__}
-    entries, _ = ledger.load(ROOT)
-    posted_dir = ROOT / "state" / "posted-long"
-    posted = {p.stem for p in posted_dir.glob("*.json")} if posted_dir.is_dir() else set()
-    p = plan(load_long_dirs(ROOT), load_render_long(ROOT), names, posted, c,
-             ledger_ids=[e.get("id") for e in entries if isinstance(e, dict)])
-    if a.json:
-        print(json.dumps(p, indent=1))
-    else:
-        print(summary(p))
+        c = {"error": _error(e)}
+    try:
+        base = load_base(git, "HEAD")
+        p = plan(base["long_dirs"], base["render_long"], names, base["posted_long"], c,
+                 ledger_ids=base["ledger_ids"], code_times=base["code_times"], paused=base["paused"])
+    except Exception as e:  # noqa: BLE001 - unreadable data: do nothing, say why
+        p = _result("none", f"cannot read main ({_error(e)})", 0, None)
+    print(json.dumps(p, indent=1) if a.json else summary(p))
     return 0
 
 
