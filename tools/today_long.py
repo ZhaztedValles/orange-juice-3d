@@ -1,13 +1,14 @@
 """What this run of the long writer does: drop, fix, code a chapter, start a new long video, or nothing.
 
 Usage:
-  python tools/today_long.py [--json]
+  python tools/today_long.py [--json] [--slot 0|1]
       the plan. Run from the repo root, on a fresh checkout of main, BEFORE committing anything. Prints a short summary
       that ends with the exact next steps (or the plan as JSON with --json); always exits 0 (anything that cannot be
       read gives `none` with the reason). It reads, at HEAD (via git, so HEAD must be main as checked out): long/,
       state/render-long, state/posted-long, state/accept, stories/ledger.yml and config.yml (`paused: true` -> none);
       the `queue-long` release asset names (like tools/today.py reads `queue`; OJ_LOCAL_QUEUE overrides it, see
-      autopilot/store.py); and the unmerged writer branches on origin (claims, below).
+      autopilot/store.py); and the unmerged writer branches on origin (claims, below). --slot overrides the slot
+      (below; for tests).
   python tools/today_long.py --still-mine code|fix <id> <N> | start <NNN> | drop <id> [--branch NAME]
       right before pushing: is the plan's target still free? Runs `git fetch origin`, reads the same facts from
       origin/main (git show / ls-tree, never the working tree) and the claims of every writer branch except this run's
@@ -15,24 +16,37 @@ Usage:
       error also exits 1). Free means: code - the chapter is in story.yml and still has no Video.tsx; fix - it is still
       held (fewer than 2 attempts, no newer fix merged); either way the video is still in progress and no other branch
       claims the chapter or drops the video. start - NNN is above every long number on origin/main and on the other
-      branches, and no other branch starts a video. drop - the folder is still in progress on origin/main and no other
-      branch drops it.
+      branches, and no other branch starts a video. drop - the folder is still in progress on origin/main, no other
+      branch drops it and no other branch claims any of its chapters. This is the final guard, whatever the slot.
+
+Slots (a run starts every 2 h and takes up to 2.5 h, so a run overlaps only the one before it, and a branch is seen as
+a claim only once it is pushed): slot = (UTC hour // 2) % 2 when the plan is made, so two consecutive runs get
+different slots, and each slot takes a different target from the same data:
+  slot 0  may drop and start; fix takes the FIRST fixable chapter, code the LOWEST unclaimed chapter.
+  slot 1  never drops and never starts; fix takes the SECOND fixable chapter (with only one, slot 1 codes instead);
+          code takes the second-lowest unclaimed chapter of the first video in progress that has one, else the lowest
+          of a second such video, else - exactly one chapter left unclaimed in all - that chapter, unless it is the
+          story's first chapter. Nothing of that: `none`.
+The aim is that two consecutive runs never pick the same target. When they still do (the one-chapter-left fallback,
+or a start time that drifts across the 2-hour boundary), --still-mine stops the one that pushes second.
 
 The order (spec "What each long-writer run does"); within a step the lowest folder id, then the lowest chapter, wins:
-  0. drop  a video in progress with a chapter held twice (attempts >= 2), or held and with no render and no merged
-           fix for 3 days (the Shorts' STALE_AFTER rule: a fix that never merges would otherwise hold the line
+  0. drop  (slot 0) a video in progress with a chapter held twice (attempts >= 2), or held and with no render and no
+           merged fix for 3 days (the Shorts' STALE_AFTER rule: a fix that never merges would otherwise hold the line
            forever): the run sets the video's ledger entry to `dropped` with a reason, deletes the whole folder
            long/<id>/, and commits only that, in its own branch (Accept allows a whole-folder delete when the ledger
            entry turns `dropped`). Drop comes FIRST: it is quick and frees a place in the line, so step 3 can start the
            replacement sooner. A video whose drop is already claimed (by an open branch, or one Accept parked) is
-           skipped, and the plan goes on to the other videos.
+           skipped, and so is one while an open branch claims any of its chapters (that branch would change the folder
+           under the drop; the drop happens on a later run); the plan goes on to the other videos. A video that must be
+           dropped gets no more fixes or chapters, in either slot.
   1. fix   a held chapter with fewer than 2 attempts, not claimed, and with no fix merged since it was held (the newest
            commit touching long/<id>/ch<N>/ on main is not later than the chapter state's `updated`: until the
            re-render writes the state, a merged fix is waiting for its render, not for another fix).
-  2. code  the lowest chapter without ch<N>/Video.tsx of a video in progress, not claimed.
-  3. start fewer than 2 long videos queued or in progress, and no unmerged branch starting one: number = the highest
-           long number on main, on the branches (parked ones too), in the ledger and in the posted markers + 1 (a
-           dropped video's number is never reused), kind = LONG_KINDS[(number - 1) % 7].
+  2. code  a chapter without ch<N>/Video.tsx of a video in progress, not claimed (which one: see Slots).
+  3. start (slot 0) fewer than 2 long videos queued or in progress, and no unmerged branch starting one: number = the
+           highest long number on main, on the branches (parked ones too), in the ledger and in the posted markers + 1
+           (a dropped video's number is never reused), kind = LONG_KINDS[(number - 1) % 7].
   4. none
 "In progress": a long/<NNN-slug>/ folder on main with a story.yml, not posted (no state/posted-long/L<id>.json, no
 `posted: true`), whose state/render-long/<id>.json status is missing or `building`. For step 3 "queued or in
@@ -77,6 +91,7 @@ LONG_ID_RE = re.compile(r"L(\d{3})-[a-z0-9-]+", re.ASCII)
 CODED_RE = re.compile(r"ch([1-9]\d?)/Video\.tsx", re.ASCII)
 CH_KEY_RE = re.compile(r"[1-9]\d?", re.ASCII)
 IN_PROGRESS = (None, "building")
+SLOTS = (0, 1)
 NOT_ACTIVE = ("dropped",)
 ORIGIN_MAIN = "refs/remotes/origin/main"
 
@@ -181,7 +196,7 @@ def _result(action, reason, number, kind, vid=None, chapter=None, **extra):
 
 
 def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, now=None, ledger_ids=(),
-         code_times=None, paused=False) -> dict:
+         code_times=None, paused=False, slot=0) -> dict:
     """This run's plan. Pure: no I/O.
     long_dirs = {folder id: {"story": dict (story.yml), None (no story.yml: ignored, like long/000-sample) or a str
     (why it cannot be read), "coded": {chapter numbers with ch<N>/Video.tsx}}} of the folders on main;
@@ -190,20 +205,27 @@ def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, no
     posted_long = the L<NNN>-<slug> ids with a state/posted-long marker;
     claims = claims() (or {"error": why} when they cannot be read); ledger_ids = every ledger id (for numbering);
     code_times = {folder id: {n: ISO time of the newest commit touching long/<id>/ch<n>/ on main}} (held chapters);
-    paused = config.yml `paused`.
-    Returns {action: drop|fix|code|start|none, id, chapter, kind, number, reason, steps (+ held reasons)}: `number`
-    and, for start/none, `kind` are those of the next new long video; for drop/fix/code `kind` is the video's own."""
+    paused = config.yml `paused`; slot = this run's slot, 0 or 1 (slot_of(); see the module doc).
+    Returns {action: drop|fix|code|start|none, id, chapter, kind, number, reason, slot, steps (+ held reasons)}:
+    `number` and, for start/none, `kind` are those of the next new long video; for drop/fix/code `kind` is the
+    video's own."""
+    if slot not in SLOTS:
+        raise ValueError(f"slot must be 0 or 1, not {slot!r}")
     now = now or datetime.now(timezone.utc)
     claims = claims or {}
     code_times = code_times or {}
     posted_long = set(posted_long)
     number = _next_number(long_dirs, claims, ledger_ids, posted_long, queue_long_names)
     next_kind = LONG_KINDS[(number - 1) % len(LONG_KINDS)]
+
+    def result(action, reason, kind, vid=None, chapter=None, **extra):
+        return _result(action, reason, number, kind, vid, chapter, slot=slot, **extra)
+
     if paused:
-        return _result("none", "paused", number, next_kind)
+        return result("none", "paused", next_kind)
     if claims.get("error"):
-        return _result("none", f"cannot read the claims of the open writer branches ({claims['error']}); doing "
-                               f"nothing rather than risk a duplicate", number, next_kind)
+        return result("none", f"cannot read the claims of the open writer branches ({claims['error']}); doing "
+                              f"nothing rather than risk a duplicate", next_kind)
     claimed = {k: set(v) for k, v in (claims.get("chapters") or {}).items()}
     dropping = set(claims.get("drops") or ())
     starting = sorted(claims.get("starts") or ())
@@ -213,39 +235,71 @@ def plan(long_dirs, render_long_state, queue_long_names, posted_long, claims, no
         k = long_dirs[fid]["story"].get("kind")
         return k if isinstance(k, str) else None
 
-    # 0. drop (a video whose drop is claimed is not in `progress`: the plan goes on to the others)
+    # 0. drop (a video whose drop is claimed is not in `progress`). A video that must be dropped gets no more fixes or
+    # chapters; its drop waits while an open branch claims one of its chapters (Accept accepts a drop only when the
+    # deleted files are exactly main's, which a merged chapter would change), and happens in slot 0 only.
+    doomed = {}
     for fid in progress:
         for n, c in _held(render_long_state.get(fid)):
             if why := _must_drop(code_times, fid, n, c, now):
-                return _result("drop", why, number, kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
-    # 1. fix
-    for fid in progress:
-        for n, c in _held(render_long_state.get(fid)):
-            if n not in claimed.get(fid, set()) and not _fix_merged(code_times, fid, n, c):
-                return _result("fix", f"chapter {n} is held ({_attempts(c)} attempt(s)) and no open branch is "
-                                      f"fixing it", number, kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
-    # 2. code
+                doomed[fid] = (n, c, why)
+                break
+    for fid, (n, c, why) in doomed.items():
+        if slot == 0 and not claimed.get(fid):
+            return result("drop", why, kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
+    progress = [fid for fid in progress if fid not in doomed]
+    # 1. fix: slot 0 takes the first fixable chapter, slot 1 the second (with only one, slot 1 codes instead)
+    fixable = [(fid, n, c) for fid in progress for n, c in _held(render_long_state.get(fid))
+               if n not in claimed.get(fid, set()) and not _fix_merged(code_times, fid, n, c)]
+    if len(fixable) > slot:
+        fid, n, c = fixable[slot]
+        return result("fix", f"chapter {n} is held ({_attempts(c)} attempt(s)) and no open branch is fixing it"
+                             + (" (slot 1: the second fixable chapter)" if slot else ""),
+                      kind_of(fid), fid, n, reasons=list(c.get("reasons") or []))
+    # 2. code: slot 0 the lowest unclaimed chapter; slot 1 the second-lowest of the first video, else the lowest of a
+    # second video, else the lowest when it is the only one and not the story's first chapter
+    todo = []
     for fid in progress:
         info = long_dirs[fid]
-        todo = [n for n in _chapter_numbers(info["story"])
-                if n not in set(info.get("coded") or ()) and n not in claimed.get(fid, set())]
-        if todo:
-            return _result("code", f"chapter {todo[0]} has no Video.tsx on main and no open branch is coding it",
-                           number, kind_of(fid), fid, todo[0])
-    # 3. start
+        chapters = _chapter_numbers(info["story"])
+        left = [n for n in chapters if n not in set(info.get("coded") or ()) and n not in claimed.get(fid, set())]
+        if left:
+            todo.append((fid, left, chapters))
+    target = None
+    if todo and slot == 0:
+        target = (todo[0][0], todo[0][1][0], "")
+    elif todo:
+        (fid, left, chapters), rest = todo[0], todo[1:]
+        if len(left) >= 2:
+            target = (fid, left[1], " (slot 1: the second-lowest unclaimed chapter)")
+        elif rest:
+            target = (rest[0][0], rest[0][1][0], " (slot 1: the lowest unclaimed chapter of the second video)")
+        elif left[0] != chapters[0]:
+            target = (fid, left[0], " (slot 1: the only unclaimed chapter)")
+    if target:
+        fid, n, note = target
+        return result("code", f"chapter {n} has no Video.tsx on main and no open branch is coding it{note}",
+                      kind_of(fid), fid, n)
+    # 3. start (slot 0 only)
+    if slot == 1:
+        return result("none", "slot 1 never starts a long video, and there is nothing else for slot 1 to fix or code",
+                      next_kind)
     if starting:
-        return _result("none", f"an open branch is already starting a long video ({', '.join(starting)})", number,
-                       next_kind)
+        return result("none", f"an open branch is already starting a long video ({', '.join(starting)})", next_kind)
     if queue_long_names is None:
-        return _result("none", "cannot read the queue-long release, so a new long video is not started", number,
-                       next_kind)
+        return result("none", "cannot read the queue-long release, so a new long video is not started", next_kind)
     queued = {n[:-len(".mp4")] for n in queue_long_names if n.endswith(".mp4")} - posted_long
     count = len(active | queued)
     if count < MAX_ACTIVE:
-        return _result("start", f"{count} long video(s) queued or in progress (fewer than {MAX_ACTIVE})", number,
-                       next_kind)
-    return _result("none", f"nothing unclaimed to fix or code, and {count} long videos are queued or in progress",
-                   number, next_kind)
+        return result("start", f"{count} long video(s) queued or in progress (fewer than {MAX_ACTIVE})", next_kind)
+    return result("none", f"nothing unclaimed to fix or code, and {count} long videos are queued or in progress",
+                  next_kind)
+
+
+def slot_of(now=None):
+    """this run's slot from the UTC hour: (hour // 2) % 2, so runs started 2 hours apart get different slots"""
+    now = now or datetime.now(timezone.utc)
+    return (now.astimezone(timezone.utc).hour // 2) % 2
 
 
 def still_mine(target, base, claims, now=None):
@@ -275,6 +329,9 @@ def still_mine(target, base, claims, now=None):
     if fid not in progress:
         return False, f"long/{fid} is no longer in progress on origin/main (posted, assembling, queued, held or dropped)"
     if action == "drop":
+        if busy := sorted((claims.get("chapters") or {}).get(fid) or ()):
+            return False, (f"another branch claims chapter(s) {', '.join(map(str, busy))} of long/{fid}: the drop "
+                           f"waits until no open branch works on it")
         return True, ""
     n = int(target[2])
     if n in set((claims.get("chapters") or {}).get(fid) or ()):
@@ -323,7 +380,7 @@ def steps(p):
 
 
 def summary(p):
-    lines = [f"action: {p['action']}"]
+    lines = [f"action: {p['action']}", f"slot: {p.get('slot', 0)}"]
     if p["id"]:
         lines.append(f"id: {p['id']}" + (f"   chapter: {p['chapter']}" if p["chapter"] else ""))
     lines += [f"kind: {p['kind']}", f"next long number: {p['number']:03d}", f"reason: {p['reason']}"]
@@ -492,6 +549,7 @@ def main(argv, repo=ROOT):
     ap.add_argument("--json", action="store_true", help="print JSON instead of a summary")
     ap.add_argument("--still-mine", nargs="+", metavar="WORD", help="code|fix <id> <N> | start <NNN> | drop <id>")
     ap.add_argument("--branch", help="this run's own branch (default: the current branch)")
+    ap.add_argument("--slot", type=int, choices=SLOTS, help="this run's slot (default: (UTC hour // 2) % 2; tests)")
     a = ap.parse_args(argv)
     git = runner(repo)
     if a.still_mine:
@@ -515,12 +573,14 @@ def main(argv, repo=ROOT):
         c = claims(repo, git=git)
     except Exception as e:  # noqa: BLE001 - fail safe: no claims, no work
         c = {"error": _error(e)}
+    slot = slot_of() if a.slot is None else a.slot
     try:
         base = load_base(git, "HEAD")
         p = plan(base["long_dirs"], base["render_long"], names, base["posted_long"], c,
-                 ledger_ids=base["ledger_ids"], code_times=base["code_times"], paused=base["paused"])
+                 ledger_ids=base["ledger_ids"], code_times=base["code_times"], paused=base["paused"],
+                 slot=slot)
     except Exception as e:  # noqa: BLE001 - unreadable data: do nothing, say why
-        p = _result("none", f"cannot read main ({_error(e)})", 0, None)
+        p = _result("none", f"cannot read main ({_error(e)})", 0, None, slot=slot)
     print(json.dumps(p, indent=1) if a.json else summary(p))
     return 0
 

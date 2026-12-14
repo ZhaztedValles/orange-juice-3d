@@ -24,8 +24,9 @@ that is different is written out here. Only follow what this file sends you to: 
    never `src/` (the registry is regenerated locally and never committed), `.github`, `config.yml`, `state/`, `tools`,
    `audio`, `scripts`, `tests`, `public`, `long/000-sample`, `long/001-napoleon-rise` or any other file. What is
    allowed within the folder depends on the action:
-   - `start`: a NEW folder with only `story.yml`, `SCRIPT.md`, `meta.yml`, `shared/*.ts` + `shared/README.md`, and for
-     each chapter `ch<N>/SCRIPT.md`, `ch<N>/chapter.json`, `ch<N>/voice.wav`, `ch<N>/words.json`. **No chapter code.**
+   - `start`: a NEW folder with only `story.yml`, `SCRIPT.md`, `meta.yml`, `shared/*.ts` (or `.tsx`) +
+     `shared/README.md`, and for each chapter `ch<N>/SCRIPT.md`, `ch<N>/chapter.json`, `ch<N>/voice.wav`,
+     `ch<N>/words.json`. **No chapter code.**
    - `code` / `fix`: only `.ts`, `.tsx` and `.json` files inside `long/<id>/ch<N>/` of the plan's chapter, never
      `chapter.json` or `words.json`. Never `story.yml`, `SCRIPT.md`, `meta.yml`, `shared/`, any voice, any narration
      or another chapter: they are frozen once the start is merged.
@@ -53,6 +54,7 @@ Shell variables may not survive between your commands, so the date, the start ti
    TZ=Asia/Manila date +%F > /tmp/ojl-date && date +%s > /tmp/ojl-start
    git branch --show-current > /tmp/ojl-branch    # the session branch, claude/...; not claude/smoke-
    git fetch origin && git checkout -B "$(cat /tmp/ojl-branch)" origin/main
+   git config merge.conflictStyle diff3   # stories/ledger.yml merges by union: this keeps each entry's lines together
    python --version   # must be 3.10-3.12; always install with `python -m pip`, never bare `pip`
    python -m pip install -r requirements.txt
    ```
@@ -63,12 +65,18 @@ Shell variables may not survive between your commands, so the date, the start ti
    ```bash
    python tools/today_long.py --json > /tmp/ojl-plan.json; echo "exit $?"; cat /tmp/ojl-plan.json
    ```
-   It reads main, the render state, the `queue-long` release and the open writer branches (so two runs never take the
-   same job), and prints `{action, id, chapter, kind, number, reason, steps}` (+ `reasons` for a held chapter). Never
-   set `OJ_LOCAL_QUEUE`. If the exit is not 0, the output is not JSON, or `action` is `none`, stop: create no commit,
-   push nothing, and finish with the `reason`. Otherwise this is your job for the whole run; `steps` repeats it in
-   one sentence. The actions:
-   - `drop`: a video whose chapter was held twice (or held for 3 days with no fix). Section 8.
+   It reads main, the render state, the `queue-long` release and the open writer branches, and prints
+   `{action, id, chapter, kind, number, reason, slot, steps}` (+ `reasons` for a held chapter). Runs overlap (a run
+   starts every 2 hours and may take 2.5), and your branch is seen by other runs only once it is pushed, so the plan
+   also uses a **slot** from the clock (`(UTC hour // 2) % 2`, 0 or 1): consecutive runs get different slots and pick
+   different jobs. Slot 0 may drop and start, fixes the first fixable chapter and codes the lowest free chapter; slot 1
+   never drops or starts, fixes the second fixable chapter and codes another chapter (the second-lowest free one, or
+   one of a second video). Just follow the plan; `--still-mine` (section 9) still has the last word. Never pass
+   `--slot` and never set `OJ_LOCAL_QUEUE`. If the exit is not 0, the output is not JSON, or `action` is `none`,
+   stop: create no commit, push nothing, and finish with the `reason`. Otherwise this is your job for the whole run;
+   `steps` repeats it in one sentence. The actions:
+   - `drop`: a video whose chapter was held twice (or held for 3 days with no fix), with no open branch working on
+     any of its chapters. Section 8.
    - `fix`: chapter `chapter` of `long/<id>` failed its render checks once (`reasons`). Section 7.
    - `code`: write the code of chapter `chapter` of `long/<id>`. Section 6.
    - `start`: start long video number `number` (3 digits, e.g. `002`) of kind `kind`. The "Topics and kinds"
@@ -178,8 +186,8 @@ slug of 3-50 characters from `a-z 0-9 -` (e.g. `long/002-the-lost-colony`); the 
    - a `what-if` says clearly where the real history ends ("But what if...").
 5. **Living people** (skip when there are none). In `meta.yml` (section 4 item 3) each one is a name, or
    `{name: "Full Name", aliases: ["Nickname", "Other form"]}`. The checker (`tools/long_check.py`) folds case,
-   accents and curly apostrophes and finds, in every narration line, the full name, its last word (without Jr / Sr /
-   II...) and every word of 4 or more letters of the name and of each alias. Every line it finds must END with
+   accents and curly apostrophes and finds, in every narration line, the full name and each alias, the last word of
+   each (without Jr / Sr / II..., whatever its length) and every other word of 4 or more letters of them. Every line it finds must END with
    `<!-- src a,b -->`:
    ```markdown
    In nineteen ninety-four, Jeff Bezos started selling books online from a rented garage. <!-- src 3,7 -->
@@ -187,8 +195,9 @@ slug of 3-50 characters from `a-z 0-9 -` (e.g. `long/002-the-lost-colony`); the 
    - `a,b` are numbers of the `## Sources` list in the long video's `SCRIPT.md`, 2 different pages, each on a domain of
      `tools/sources_allowlist.yml` (read it: Britannica, Wikipedia, the wire services, major newspapers, `.gov`...).
      A source not on that list can back other facts, but never a living-person line.
-   - Aliases: list every other way the narration names the person (a nickname, a short form, a maiden name). Words of
-     3 letters or fewer are found only as part of the full name.
+   - Aliases: list every other way the narration names the person (a nickname, a short form, a maiden name). The
+     LAST word of the name and of each alias is found on its own whatever its length ("Jack Ma" flags every line with
+     the word "ma"); other words of 3 letters or fewer are found only as part of the full name or alias.
    - A name part that is also an everyday word (Will Smith: "will"; Bill Gates: "bill", "gates"; Tim Cook: "cook")
      makes EVERY line with that word count as naming the person. Reword such lines ("is going to" instead of "will",
      "the invoice" instead of "the bill") or give them a valid mark too. An alias cannot switch a word off.
@@ -422,10 +431,13 @@ For action `drop`. In this run's branch, and nothing else:
    git push -u origin HEAD
    ```
    - A rebase conflict in `stories/ledger.yml` or `stories/banned.yml`: as WRITER.md section 9 item 2 (keep main's
-     entries exactly, apply your change, append yours). Anywhere else: `git rebase --abort` and push nothing.
+     entries exactly, apply your change, append yours). Anywhere else: `git rebase --abort` and push nothing. (The
+     ledger merges by union, so new entries on both sides usually do not conflict; `accept_check.py` still checks
+     the result: if it reports a broken ledger entry, put main's entries back exactly and yours after them.)
    - `accept_check.py` problems: fix them, commit, re-run (within the budget).
-   - `--still-mine` prints `not yours: ...` (exit 1): another run took the job, or main changed. Push nothing and
-     stop; your work is discarded. This is expected sometimes and is not an error.
+   - `--still-mine` prints `not yours: ...` (exit 1): another run took the job (for a drop: another branch is still
+     working on one of the video's chapters), or main changed. Push nothing and stop; your work is discarded. This is
+     expected sometimes and is not an error.
    - Push once. If the push fails, retry it once; never force-push.
 3. Push only work that passed. Out of budget, a check still failing, or `none` from the plan: push nothing, and
    finish with the summary.

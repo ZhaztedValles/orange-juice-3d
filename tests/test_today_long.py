@@ -32,10 +32,10 @@ def ch(status, attempts, updated=RECENT, reasons=("too dark",)):
     return {"status": status, "attempts": attempts, "reasons": list(reasons), "updated": updated}
 
 
-def plan(dirs=None, render=None, queue=(), posted=("L001-napoleon-rise",), claims=None, ledger_ids=()):
+def plan(dirs=None, render=None, queue=(), posted=("L001-napoleon-rise",), claims=None, ledger_ids=(), slot=0):
     return today_long.plan(base_dirs() if dirs is None else dirs, render or {},
                            None if queue is None else list(queue), set(posted),
-                           claims if claims is not None else {}, NOW, ledger_ids=list(ledger_ids))
+                           claims if claims is not None else {}, NOW, ledger_ids=list(ledger_ids), slot=slot)
 
 
 # ---------------------------------------------------------------- plan: the order
@@ -183,7 +183,7 @@ def test_a_chapter_held_twice_drops_the_video_first():
                         "003-big-fire": {"story": story("disaster"), "coded": {1}}})
     render = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 1), "2": ch("held", 2)}},
               "003-big-fire": {"status": "building", "chapters": {"1": ch("held", 1)}}}
-    p = plan(dirs=dirs, render=render, claims={"chapters": {"002-lost-ship": {2}}})
+    p = plan(dirs=dirs, render=render, claims={"chapters": {"003-big-fire": {1}}})
     assert (p["action"], p["id"], p["chapter"]) == ("drop", "002-lost-ship", 2)
     assert "held 2 times" in p["reason"]
     for words in ("L002-lost-ship", "`dropped`", "delete the whole folder long/002-lost-ship/", "branch of its own"):
@@ -238,6 +238,83 @@ def test_a_claimed_drop_falls_through_to_other_videos():
     render = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 2)}}}
     p = plan(dirs=dirs, render=render, claims={"drops": ["002-lost-ship"]})
     assert (p["action"], p["id"], p["chapter"]) == ("code", "003-big-fire", 2)
+
+
+def test_a_drop_waits_while_an_open_branch_claims_one_of_its_chapters():
+    # Accept takes a whole-folder delete only when it deletes exactly main's files: a chapter merged meanwhile breaks it
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2}},
+                        "003-big-fire": {"story": story("disaster"), "coded": {1}}})
+    render = {"002-lost-ship": {"status": "building", "chapters": {"2": ch("held", 2)}}}
+    p = plan(dirs=dirs, render=render, claims={"chapters": {"002-lost-ship": {3}}})
+    assert (p["action"], p["id"], p["chapter"]) == ("code", "003-big-fire", 2)     # other work; no fix or code of 002
+    p = plan(dirs=dirs, render=render)
+    assert (p["action"], p["id"]) == ("drop", "002-lost-ship")                    # once the branch is gone
+
+
+def test_a_doomed_video_is_never_fixed_or_coded_in_slot_1():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2}}})
+    render = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 1), "2": ch("held", 2)}}}
+    p = plan(dirs=dirs, render=render, slot=1)
+    assert p["action"] == "none" and "slot 1" in p["reason"]
+
+
+# ---------------------------------------------------------------- plan: slots
+
+def test_slot_of_alternates_every_two_utc_hours():
+    hours = [today_long.slot_of(datetime(2026, 12, 14, h, 59, tzinfo=timezone.utc)) for h in range(0, 24, 2)]
+    assert hours == [0, 1] * 6
+    assert today_long.slot_of(datetime(2026, 12, 14, 3, 0, tzinfo=timezone.utc)) == 1
+    with pytest.raises(ValueError):
+        plan(slot=2)
+
+
+def test_slots_code_different_chapters_of_one_video():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1}}})
+    a, b = plan(dirs=dirs, slot=0), plan(dirs=dirs, slot=1)
+    assert (a["action"], a["chapter"], a["slot"]) == ("code", 2, 0)
+    assert (b["action"], b["chapter"], b["slot"]) == ("code", 3, 1)
+    assert "slot: 1" in today_long.summary(b)
+
+
+def test_slot_1_codes_the_lowest_of_a_second_video():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3}},
+                        "003-big-fire": {"story": story("disaster"), "coded": {1}}})
+    a, b = plan(dirs=dirs, slot=0), plan(dirs=dirs, slot=1)
+    assert (a["id"], a["chapter"]) == ("002-lost-ship", 4)
+    assert (b["id"], b["chapter"]) == ("003-big-fire", 2)
+
+
+def test_slot_1_with_one_chapter_left():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3}}})
+    b = plan(dirs=dirs, slot=1)
+    assert (b["action"], b["chapter"]) == ("code", 4)
+    # the only chapter left is the story's first: slot 1 leaves it to slot 0, and never starts
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {2, 3, 4}}})
+    assert (plan(dirs=dirs, slot=0)["action"], plan(dirs=dirs, slot=0)["chapter"]) == ("code", 1)
+    b = plan(dirs=dirs, slot=1)
+    assert b["action"] == "none" and "never starts" in b["reason"]
+
+
+def test_slot_1_never_starts_or_drops():
+    assert plan(slot=0)["action"] == "start"
+    b = plan(slot=1)
+    assert b["action"] == "none" and "slot 1 never starts" in b["reason"]
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1}}})
+    render = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 2)}}}
+    assert plan(dirs=dirs, render=render, slot=0)["action"] == "drop"
+    assert plan(dirs=dirs, render=render, slot=1)["action"] == "none"
+
+
+def test_slots_fix_different_chapters():
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2, 3}}})
+    two = {"002-lost-ship": {"status": "building", "chapters": {"1": ch("held", 1), "3": ch("held", 1)}}}
+    a, b = plan(dirs=dirs, render=two, slot=0), plan(dirs=dirs, render=two, slot=1)
+    assert (a["action"], a["chapter"]) == ("fix", 1)
+    assert (b["action"], b["chapter"]) == ("fix", 3)
+    one = {"002-lost-ship": {"status": "building", "chapters": {"3": ch("held", 1)}}}
+    a, b = plan(dirs=dirs, render=one, slot=0), plan(dirs=dirs, render=one, slot=1)
+    assert (a["action"], a["chapter"]) == ("fix", 3)
+    assert (b["action"], b["chapter"]) == ("code", 4)       # only one fixable: slot 1 codes instead
 
 
 def test_paused_plans_nothing():
@@ -393,9 +470,12 @@ def test_main_plans_from_head_of_a_repo(repos, monkeypatch, capsys):
     _, work = repos
     monkeypatch.setattr(today_long.today, "queue_names", lambda store, url=None: [])
     _branch(work, "claude/code-ch2", {"long/002-lost-ship/ch2/Video.tsx": "x\n"})
-    assert today_long.main(["--json"], repo=work) == 0
+    assert today_long.main(["--json", "--slot", "0"], repo=work) == 0
     p = json.loads(capsys.readouterr().out)
-    assert (p["action"], p["id"], p["chapter"], p["number"]) == ("code", "002-lost-ship", 3, 4)
+    assert (p["action"], p["id"], p["chapter"], p["number"], p["slot"]) == ("code", "002-lost-ship", 3, 4, 0)
+    assert today_long.main(["--json", "--slot", "1"], repo=work) == 0
+    p = json.loads(capsys.readouterr().out)
+    assert (p["action"], p["chapter"], p["slot"]) == ("code", 3, 1)     # one chapter left, not ch1: the fallback
     _write(work / "config.yml", "paused: true\n")
     _git(work, "add", "-A")
     _git(work, "commit", "-q", "-m", "pause")
@@ -484,6 +564,20 @@ def test_still_mine_drop(mine, capsys):
     _other(mine, "claude/other", {}, delete=["long/002-lost-ship"])
     rc, out = _mine(mine, capsys, "drop", "002-lost-ship")
     assert rc == 1 and "another branch drops" in out
+
+
+def test_still_mine_drop_while_another_branch_codes_a_chapter(mine, capsys):
+    _other(mine, "claude/other", {"long/002-lost-ship/ch3/Video.tsx": "y\n"})
+    rc, out = _mine(mine, capsys, "drop", "002-lost-ship")
+    assert rc == 1 and "claims chapter(s) 3 of long/002-lost-ship" in out
+
+
+def test_still_mine_drop_is_pure_about_chapter_claims():
+    base = {"long_dirs": {"002-lost-ship": {"story": story(), "coded": {1}}}, "render_long": {}, "posted_long": set(),
+            "ledger_ids": [], "code_times": {}, "paused": False}
+    assert today_long.still_mine(("drop", "002-lost-ship"), base, {"chapters": {"002-lost-ship": set()}}) == (True, "")
+    ok, why = today_long.still_mine(("drop", "002-lost-ship"), base, {"chapters": {"002-lost-ship": {2, 4}}})
+    assert not ok and "2, 4" in why
 
 
 def test_still_mine_drop_of_a_folder_gone_from_origin_main(mine, capsys):
