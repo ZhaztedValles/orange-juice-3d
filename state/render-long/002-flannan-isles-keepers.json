@@ -1,0 +1,14 @@
+{
+ "chapters": {
+  "2": {
+   "status": "held",
+   "attempts": 1,
+   "reasons": [
+    "6 unplanned pop frames (max 2)"
+   ],
+   "updated": "2026-12-14T12:00:12+00:00",
+   "key": "e2d837d8e9e612f3b4f6963ee5f185636f8e4d55:6c0360e400d9f4518b70ada7fe625bba5583de56"
+  }
+ },
+ "status": "building"
+}
