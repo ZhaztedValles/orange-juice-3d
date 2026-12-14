@@ -681,3 +681,18 @@
   date: "2026-12-14"
   kind: "true-crime"
   category: forensics
+- id: L002-flannan-isles-keepers
+  claim: "In December 1900 the three keepers of the year-old Flannan Isles lighthouse on Eilean Mor, west of Lewis, vanished; the relief ship Hesperus found the station empty on 26 December, and Superintendent Robert Muirhead concluded they were probably swept away by an unexpectedly large sea at the west landing on 15 December."
+  topics: [flannan-isles, eilean-mor, lighthouse-keepers, disappearance, outer-hebrides]
+  sources:
+    - https://blog.nrscotland.gov.uk/2023/12/12/flannan-isles-lighthouse-keepers-the-disappearance/
+    - https://en.wikipedia.org/wiki/Flannan_Isles_Lighthouse
+    - https://www.history.co.uk/articles/the-flannan-isle-mystery-the-three-lighthouse-keepers-who-vanished
+  scores: {strange: 5, obscurity: 3, people: 4, visual: 5, provable: 4}
+  status: coded
+  reason: ""
+  video: long/002-flannan-isles-keepers
+  date: "2026-12-14"
+  kind: mystery
+  category: history
+  living_people: []

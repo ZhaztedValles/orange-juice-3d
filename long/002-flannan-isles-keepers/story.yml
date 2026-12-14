@@ -1,0 +1,13 @@
+title: "The Flannan Isles Mystery"
+kind: mystery
+chapters:
+  - {n: 1, title: "The Island That Did Not Answer", seconds: 99.8}
+  - {n: 2, title: "A Light on the Cliffs", seconds: 98.8}
+  - {n: 3, title: "The Night the Light Went Out", seconds: 92.7}
+  - {n: 4, title: "Joseph Moore Goes Ashore", seconds: 95.2}
+  - {n: 5, title: "The Clues at the West Landing", seconds: 95.2}
+  - {n: 6, title: "What Happened on Eilean Mor", seconds: 100.8}
+thumbnail:
+  chapter: 1
+  frame: 842
+  lines: ["THREE KEEPERS", "VANISHED"]
