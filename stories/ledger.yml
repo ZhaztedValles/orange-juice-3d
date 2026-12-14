@@ -652,3 +652,17 @@
   date: "2026-12-04"
   kind: "true"
   category: demolition
+- id: 050-napoleon-dead-hoax
+  claim: "At about one in the morning of the twenty-first of February 1814 a man in a scarlet staff officer's uniform calling himself Colonel du Bourg landed at Dover with false news that Napoleon had been killed, rode to London paying his post-boys in gold napoleons while a second chaise of fake French officers in white cockades toured the City, and government stock soared until the hoax was exposed; the cut-up uniform was later dredged from the Thames, and the impostor, Charles Random de Berenger, was caught at Leith with banknotes traced to the plotters."
+  topics: [stock-exchange-fraud, de-berenger, napoleon-hoax, omnium]
+  sources:
+    - https://en.wikipedia.org/wiki/Great_Stock_Exchange_Fraud_of_1814
+    - https://www.gutenberg.org/ebooks/21027
+    - https://www.ianvisits.co.uk/articles/napoleons-death-and-the-200th-anniversary-of-the-great-stock-exchange-fraud-10755/
+  scores: {strange: 5, obscurity: 4, people: 5, visual: 5, provable: 5}
+  status: coded
+  reason: ""
+  video: 050-napoleon-dead-hoax
+  date: "2026-12-14"
+  kind: "true-crime"
+  category: fraud
