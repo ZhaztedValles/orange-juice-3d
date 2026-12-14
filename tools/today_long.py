@@ -37,8 +37,9 @@ The order (spec "What each long-writer run does"); within a step the lowest fold
 "In progress": a long/<NNN-slug>/ folder on main with a story.yml, not posted (no state/posted-long/L<id>.json, no
 `posted: true`), whose state/render-long/<id>.json status is missing or `building`. For step 3 "queued or in
 progress" counts every long video that is not posted, not dropped and not being dropped: the folders in progress, the
-folders that are `assembling` or `queued` (or whose story.yml / render state cannot be read: fail safe), and the
-queue-long videos (<L-id>.mp4) not yet posted. When the queue-long release cannot be read, nothing is started.
+folders that are `assembling`, `queued` or `held` (assembly failed 3 times, waiting for the owner; so held videos never
+pile up), or whose story.yml / render state cannot be read (fail safe), and the queue-long videos (<L-id>.mp4) not yet
+posted. When the queue-long release cannot be read, nothing is started.
 
 Claims (runs every 2 h can overlap): every writer branch on origin (refs/heads/claude/*, not claude/smoke-*; as
 tools/accept_check.py finds them) is fetched and diffed against the base (`git diff <base>...<branch>`). A branch that
@@ -272,7 +273,7 @@ def still_mine(target, base, claims, now=None):
         return False, f"another branch drops long/{fid}"
     _, progress = _videos(long_dirs, render, set(base["posted_long"]), ())
     if fid not in progress:
-        return False, f"long/{fid} is no longer in progress on origin/main (posted, assembling, queued or dropped)"
+        return False, f"long/{fid} is no longer in progress on origin/main (posted, assembling, queued, held or dropped)"
     if action == "drop":
         return True, ""
     n = int(target[2])

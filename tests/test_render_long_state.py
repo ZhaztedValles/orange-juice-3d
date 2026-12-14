@@ -52,7 +52,8 @@ def test_passed_keeps_attempts_and_clears_reasons():
 def test_retry_counts_infra_keeps_attempts_and_holds_on_the_third():
     st = rls.set_chapter(None, 2, "held", ["too dark"], now=T0)                  # attempts 1
     st = rls.set_chapter(st, 2, "retry", ["chunk failed"], now=T0)
-    assert st["chapters"]["2"] == {"status": "retry", "infra": 1, "attempts": 1, "updated": "2026-12-14T12:00:00+00:00"}
+    assert st["chapters"]["2"] == {"status": "retry", "infra": 1, "attempts": 1, "reasons": ["chunk failed"],
+                                   "updated": "2026-12-14T12:00:00+00:00"}
     st = rls.set_chapter(st, 2, "retry", now=T0)
     assert st["chapters"]["2"]["infra"] == 2 and st["chapters"]["2"]["attempts"] == 1
     st = rls.set_chapter(st, 2, "retry", now=T0)
@@ -70,7 +71,8 @@ def test_a_content_verdict_resets_the_infra_count():
     assert st["chapters"]["1"]["infra"] == 1 and st["chapters"]["1"]["attempts"] == 0
     st = rls.set_chapter(st, 1, "held", ["gate"], now=T0)
     st = rls.set_chapter(st, 1, "retry", now=T0)
-    assert st["chapters"]["1"] == {"status": "retry", "infra": 1, "attempts": 1, "updated": "2026-12-14T12:00:00+00:00"}
+    assert st["chapters"]["1"] == {"status": "retry", "infra": 1, "attempts": 1, "reasons": [],
+                                   "updated": "2026-12-14T12:00:00+00:00"}
     assert st["status"] == "building"
 
 
@@ -234,7 +236,7 @@ def test_record_retry_then_held_after_three(tmp_path):
     for k in (1, 2):
         r = rls.record(sd, ld, VID, 1, "retry", ["chunk failed"], now=T0)
         assert r["state"]["chapters"]["1"] == {"status": "retry", "infra": k, "attempts": 0,
-                                               "updated": "2026-12-14T12:00:00+00:00"}
+                                               "reasons": ["chunk failed"], "updated": "2026-12-14T12:00:00+00:00"}
     r = rls.record(sd, ld, VID, 1, "retry", ["chunk failed"], now=T0)
     assert r["state"]["chapters"]["1"]["status"] == "held" and r["state"]["chapters"]["1"]["attempts"] == 1
     assert not r["assemble"]
@@ -316,3 +318,122 @@ def test_sweep_reads_main_and_runs(tmp_path):
     _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "unpause")
     with pytest.raises(subprocess.CalledProcessError):
         rls.sweep(repo, now=T0, gh=broken, queue_names=[])
+
+
+# ---------------------------------------------------------------- assemble (the sweep's step before assemble-long)
+
+def passed_state(status="building", **extra):
+    st = {"status": status, "chapters": {"1": ch("passed", 0), "2": ch("passed", 1)}}
+    st.update(extra)
+    return st
+
+
+def test_assemble_step_self_heals_a_building_video_with_every_chapter_passed():
+    st, action = rls.assemble_step(passed_state(), [1, 2], now=T0)
+    assert action == "dispatch" and st["status"] == "assembling" and st["assembling_since"] == T0.isoformat()
+    assert "assemble_tries" not in st
+    assert rls.assemble_step(passed_state(), [1, 2, 3], now=T0)[1] == "skip"       # chapter 3 not passed
+
+
+def test_assemble_step_counts_tries_then_holds_the_video():
+    old = (T0 - timedelta(hours=4)).isoformat()
+    st = passed_state("assembling", assembling_since=old)
+    for k in (1, 2, 3):
+        st, action = rls.assemble_step(st, [1, 2], now=T0)
+        assert action == "dispatch" and st["assemble_tries"] == k and st["assembling_since"] == T0.isoformat()
+        assert rls.assemble_step(st, [1, 2], now=T0 + timedelta(hours=2))[1] == "skip"   # restarted: not stuck yet
+        st["assembling_since"] = old
+    st, action = rls.assemble_step(st, [1, 2], now=T0)
+    assert action == "held" and st["status"] == "held" and st["assemble_tries"] == 3
+    assert st["reasons"] == ["assembly failed 3 times (see the assemble-long runs)"] == [rls.ASSEMBLE_REASON]
+    for status in ("queued", "dropped", "held"):
+        assert rls.assemble_step(passed_state(status, assembling_since=old), [1, 2], now=T0)[1] == "skip"
+    assert rls.assemble_step(None, [1], now=T0)[1] == "skip"
+
+
+def test_assemble_writes_only_when_it_acts(tmp_path):
+    sd, ld = make_long(tmp_path, n=2)
+    assert rls.assemble(sd, ld, VID, now=T0) == {"id": VID, "action": "skip", "state": None}     # no state
+    rls.save(sd, VID, passed_state())
+    r = rls.assemble(sd, ld, VID, now=T0)
+    assert r["action"] == "dispatch" and rls.load(sd, VID)["status"] == "assembling"
+    assert rls.assemble(sd, ld, VID, now=T0 + timedelta(hours=1))["action"] == "skip"
+    assert rls.load(sd, VID)["status"] == "assembling"
+    with pytest.raises(ValueError):
+        rls.assemble(sd, ld, "../x")
+    out = tmp_path / "a.json"
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "render_long_state.py"), "--state-dir", str(sd),
+                        "--long-dir", str(ld), "assemble", VID, "--out", str(out)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(out.read_text(encoding="utf-8"))["action"] == "skip"     # assembling for 0 h, not stuck
+
+
+def test_sweep_self_heals_building_videos_with_every_chapter_passed():
+    d = dirs(**{VID: {"story": story(2), "coded": {1, 2}}})
+    assert sweep(d, render={VID: passed_state()}, aruns=None, queue=None) == {"chapters": [], "assemble": [VID]}
+    assert sweep(d, render={VID: passed_state("held")}) == {"chapters": [], "assemble": []}
+
+
+def test_one_chapter_id_pattern_everywhere():
+    pattern = rls.CHAPTER_ID_RE.pattern
+    assert pattern == "^[0-9]{3}-[a-z0-9-]{3,50}/ch[1-9][0-9]?$"
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "render-long.yml").read_text(encoding="utf-8"))
+    for job in ("sweep", "plan", "record-failure", "finish"):
+        runs = "\n".join(s.get("run", "") for s in wf["jobs"][job]["steps"])
+        assert f'=~ {pattern} ]]' in runs, job
+        assert "[0-9]+/ch[0-9]+" not in runs and "a-z0-9-]+/" not in runs, job
+    for good in ("001-abc/ch1", "123-a-b/ch99"):
+        assert rls.CHAPTER_ID_RE.fullmatch(good)
+    for bad in ("001-ab/ch1", "001-abc/ch0", "001-abc/ch100", "1-abc/ch1", "001-ABC/ch1"):
+        assert not rls.CHAPTER_ID_RE.fullmatch(bad)
+
+
+# ---------------------------------------------------------------- save_state.sh command mode: two racing writers
+
+def _bash():
+    import shutil
+    b = shutil.which("bash")
+    return None if not b or "system32" in b.lower() else b     # never WSL's bash.exe
+
+
+INCR = """import json, pathlib, sys, time
+p = pathlib.Path("state/c.json")
+st = json.loads(p.read_text())
+time.sleep(1)
+st["n"] += 1
+st["by"].append(sys.argv[1])
+p.write_text(json.dumps(st))
+"""
+
+
+@pytest.mark.skipif(_bash() is None, reason="needs Git Bash or a Linux bash")
+def test_save_state_command_mode_two_racing_writers(tmp_path):
+    bash = _bash()
+    g = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
+    (seed / "state").mkdir()
+    (seed / "state" / "c.json").write_text(json.dumps({"n": 0, "by": []}))
+    subprocess.run(g + ["checkout", "-q", "-b", "main"], cwd=seed, check=True)
+    subprocess.run(g + ["add", "-A"], cwd=seed, check=True)
+    subprocess.run(g + ["commit", "-q", "-m", "seed"], cwd=seed, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=seed, check=True)
+    incr = tmp_path / "incr.py"
+    incr.write_text(INCR)
+    env = dict(__import__("os").environ, GH_TOKEN="", GITHUB_REPOSITORY="x/y")
+    procs = []
+    for name in ("a", "b"):
+        w = tmp_path / name
+        subprocess.run(["git", "clone", "-q", str(remote), str(w)], check=True, capture_output=True)
+        procs.append(subprocess.Popen([bash, str(ROOT / "tools" / "save_state.sh"), f"state {name}", sys.executable,
+                                       str(incr), name], cwd=w, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True))
+    for p in procs:
+        out, _ = p.communicate(timeout=120)
+        assert p.returncode == 0, out
+    final = subprocess.run(["git", "--git-dir", str(remote), "show", "main:state/c.json"], check=True,
+                           capture_output=True, text=True).stdout
+    st = json.loads(final)
+    assert st["n"] == 2 and sorted(st["by"]) == ["a", "b"]

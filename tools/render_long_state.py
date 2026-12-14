@@ -1,9 +1,11 @@
 """Long-video render state: state/render-long/<NNN-slug>.json =
 {"chapters": {"<N>": {"status": "passed"|"held", "attempts": n, "reasons": [...], "updated": iso}
-              | {"status": "retry", "infra": k, "attempts": n, "updated": iso}},
- "status": "building"|"assembling"|"queued"|"dropped", "assembling_since": iso (once assembling)}.
-Read by tools/accept_check.py (assembling / queued / dropped freeze the folder) and tools/today_long.py (a held chapter
-with attempts >= 2 drops the video; one whose code on main is newer than `updated` waits for its render).
+              | {"status": "retry", "infra": k, "attempts": n, "reasons": [...], "updated": iso}},
+ "status": "building"|"assembling"|"queued"|"dropped"|"held", "assembling_since": iso (once assembling),
+ "assemble_tries": n (backstop re-dispatches of assemble-long), "reasons": [...] (a held video)}.
+Read by tools/accept_check.py (assembling / queued / dropped / held freeze the folder) and tools/today_long.py (a held
+chapter with attempts >= 2 drops the video; one whose code on main is newer than `updated` waits for its render; a
+held video is not in progress but still counts toward the start limit).
 
 Usage:
   python tools/render_long_state.py [--state-dir state] [--long-dir long] chapter ID N passed|held|retry
@@ -21,6 +23,13 @@ Usage:
       render-long / assemble-long runs (gh run list) and the queue-long release, print one line per dispatch to make:
       `chapter <NNN-slug>/ch<N>` (at most SWEEP_CAP) and `assemble <NNN-slug>`. Prints nothing when config.yml has
       `paused: true`, and exits 1 (nothing printed) when main or the render-long runs cannot be read.
+      `assemble <id>` is for a video `assembling` for over 3 h with no queue-long video and no assemble-long run, or a
+      `building` video whose story chapters have all passed (self-healing).
+  python tools/render_long_state.py [--state-dir state] [--long-dir long] assemble ID [--out FILE]
+      the sweep's step before dispatching assemble-long for ID, re-checked on the state as it is (run it through
+      tools/save_state.sh): building with every story chapter passed -> assembling (dispatch); assembling for over 3 h
+      -> assemble_tries + 1 and a fresh assembling_since (dispatch), or, past ASSEMBLE_TRIES, the video becomes `held`
+      with ASSEMBLE_REASON (no dispatch); anything else -> skip. Prints {"id", "action": dispatch|held|skip, "state"}.
 
 The `chapter` command needs only the standard library for a hold (the render-failure job runs it with no pip install);
 a pass reads story.yml with PyYAML. set_chapter(), all_passed() and sweep_plan() are pure or touch only state_dir.
@@ -36,6 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ID_RE = re.compile(r"\d{3}-[a-z0-9-]{3,50}", re.ASCII)       # same as accept_check's long folder ids
 CH_RE = re.compile(r"[1-9]\d?", re.ASCII)
+CHAPTER_ID_RE = re.compile(r"^[0-9]{3}-[a-z0-9-]{3,50}/ch[1-9][0-9]?$", re.ASCII)   # the same in render-long.yml
 CHAPTER_STATUSES = ("passed", "held", "retry")
 INFRA_LIMIT = 3                         # infrastructure failures in a row that hold the chapter after all
 INFRA_REASON = "render failed 3 times for infrastructure reasons (see the render-long runs)"
@@ -44,6 +54,8 @@ FIX_ATTEMPTS = 2                        # today_long.FIX_ATTEMPTS: a chapter hel
 SWEEP_CAP = 6                           # chapter dispatches per sweep
 ASSEMBLE_AFTER = timedelta(hours=3)     # an assembling video with no queue-long video after this long: assemble again
 ACTIVE_RUN = ("queued", "in_progress", "waiting", "pending", "requested")
+ASSEMBLE_TRIES = 3                      # backstop re-dispatches of assemble-long before the video is held
+ASSEMBLE_REASON = "assembly failed 3 times (see the assemble-long runs)"
 RUN_TITLE = "render-long {}"            # render-long.yml's run-name for a chapter run (`render-long <id>/ch<N>`)
 
 
@@ -117,7 +129,8 @@ def set_chapter(st, n, status, reasons=(), now=None):
             infra = 0
         infra += 1
         if infra < INFRA_LIMIT:
-            chapters[str(n)] = {"status": "retry", "infra": infra, "attempts": attempts, "updated": _iso(_now(now))}
+            chapters[str(n)] = {"status": "retry", "infra": infra, "attempts": attempts, "reasons": list(reasons),
+                                "updated": _iso(_now(now))}
         else:
             status, reasons = "held", [INFRA_REASON]
     if status != "retry":
@@ -150,6 +163,8 @@ def all_passed(st, chapters):
 def record(state_dir, long_dir, vid, n, status, reasons=(), now=None):
     """write chapter n's result for long/<vid>; returns {"id", "chapter", "recorded", "assemble", "state"}"""
     _check(vid, n)
+    if not CHAPTER_ID_RE.fullmatch(f"{vid}/ch{n}"):
+        raise ValueError(f"{vid}/ch{n} is not a long chapter id")
     n = int(n)
     out = {"id": vid, "chapter": n, "recorded": False, "assemble": False, "state": None}
     story_path = Path(long_dir) / vid / "story.yml"
@@ -170,6 +185,55 @@ def record(state_dir, long_dir, vid, n, status, reasons=(), now=None):
     save(state_dir, vid, st)
     out.update(recorded=True, state=st)
     return out
+
+
+def _assembling_since(st):
+    return _when(st.get("assembling_since")) or max(
+        [t for t in (_when(c.get("updated")) for c in (st.get("chapters") or {}).values() if isinstance(c, dict)) if t],
+        default=None)
+
+
+def assemble_step(st, chapters, now=None):
+    """(new state, action dispatch|held|skip) for the sweep's `assemble` line, on the state as it is now; pure"""
+    now = _now(now)
+    if not isinstance(st, dict):
+        return st, "skip"
+    st = json.loads(json.dumps(st))
+    status = st.get("status")
+    if status in BUILDING:
+        if not all_passed(st, chapters):
+            return st, "skip"
+        st.update(status="assembling", assembling_since=_iso(now))
+        return st, "dispatch"
+    if status != "assembling":
+        return st, "skip"
+    since = _assembling_since(st)
+    if since is None or now - since <= ASSEMBLE_AFTER:
+        return st, "skip"               # (re)started meanwhile: not stuck
+    try:
+        tries = int(st.get("assemble_tries", 0)) + 1
+    except (TypeError, ValueError):
+        tries = ASSEMBLE_TRIES + 1
+    if tries > ASSEMBLE_TRIES:
+        st.update(status="held", reasons=[ASSEMBLE_REASON], held_at=_iso(now))
+        return st, "held"
+    st.update(assemble_tries=tries, assembling_since=_iso(now))
+    return st, "dispatch"
+
+
+def assemble(state_dir, long_dir, vid, now=None):
+    """apply assemble_step to state_dir's state of `vid`; returns {"id", "action", "state"}"""
+    if not isinstance(vid, str) or not ID_RE.fullmatch(vid):
+        raise ValueError(f"{vid!r} is not a long video id (<NNN-slug>)")
+    story_path = Path(long_dir) / vid / "story.yml"
+    st = load(state_dir, vid)
+    if st is None or not story_path.is_file():
+        return {"id": vid, "action": "skip", "state": st}
+    import yaml
+    new, action = assemble_step(st, story_chapters(yaml.safe_load(story_path.read_text(encoding="utf-8"))), now)
+    if action != "skip":
+        save(state_dir, vid, new)
+    return {"id": vid, "action": action, "state": new}
 
 
 # ---------------------------------------------------------------- the sweep
@@ -206,14 +270,15 @@ def sweep_plan(long_dirs, render_long, posted_long, code_times, runs, assemble_r
         if status == "assembling":
             if assemble_runs is None or queue_long_names is None or f"L{fid}.mp4" in set(queue_long_names):
                 continue
-            since = _when(st.get("assembling_since")) or max(
-                [t for t in (_when(c.get("updated")) for c in st["chapters"].values() if isinstance(c, dict)) if t],
-                default=None)
+            since = _assembling_since(st)
             busy = any(fid in (t or "") for t in _active_titles(assemble_runs))
             if since is not None and now - since > ASSEMBLE_AFTER and not busy:
                 assemble.append(fid)
             continue
         if status not in BUILDING:
+            continue
+        if st and all_passed(st, story_chapters(story)):
+            assemble.append(fid)        # every chapter passed but never turned assembling: self-heal
             continue
         chs = (st or {}).get("chapters") or {}
         coded = set(info.get("coded") or ())
@@ -232,7 +297,7 @@ def sweep_plan(long_dirs, render_long, posted_long, code_times, runs, assemble_r
                 due = attempts < FIX_ATTEMPTS and code is not None and held_at is not None and code > held_at
             else:
                 due = False
-            if due and len(chapters) < cap:
+            if due and len(chapters) < cap and CHAPTER_ID_RE.fullmatch(f"{fid}/ch{n}"):
                 chapters.append(f"{fid}/ch{n}")
     return {"chapters": chapters, "assemble": assemble}
 
@@ -285,7 +350,18 @@ def main(argv):
     c.add_argument("--out")
     s = sub.add_parser("sweep")
     s.add_argument("--now")
+    m = sub.add_parser("assemble")
+    m.add_argument("id")
+    m.add_argument("--out")
     a = ap.parse_args(argv)
+    if a.cmd == "assemble":
+        try:
+            out = assemble(a.state_dir, a.long_dir, a.id)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 2
+        _emit(out, a.out)
+        return 0
     if a.cmd == "sweep":
         try:
             lines = sweep(now=_when(a.now) if a.now else None)
@@ -303,12 +379,16 @@ def main(argv):
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
+    _emit(out, a.out)
+    return 0
+
+
+def _emit(out, path):
     text = json.dumps(out)
-    if a.out:
-        with open(a.out, "w", encoding="utf-8", newline="\n") as f:
+    if path:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text + "\n")
     print(text)
-    return 0
 
 
 if __name__ == "__main__":

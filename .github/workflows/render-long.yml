@@ -5,16 +5,21 @@
 # `assembling` (Accept freezes it) and, once that is saved, assemble-long.yml is dispatched.
 # Content failures hold the chapter (attempts + 1, the reasons; the writer fixes it): the QA gate fails, the mix the
 # chapter's audio.json breaks, or the plan rejects the chapter's own code (bad FRAMES, missing Video.tsx / chapter.json;
-# record-failure). Infrastructure failures do not count an attempt: a chunk job that fails or times out
-# (record-failure), or a finish that crashes with no gate verdict (join, mux, QA), marks the chapter `retry`
-# (`infra` + 1) and the sweep renders it again; the 3rd infrastructure failure in a row holds it after all.
-# A chapter folder without story.yml (long/000-sample) is rendered for review only: no upload, no state. Every run also uploads the `long-<chapter id>` artifact (final.mp4, qa.json, qa/report.md).
+# record-failure). Infrastructure failures do not count an attempt: a plan or chunk job that fails, times out or is
+# cancelled, or a finish that ends with no saved verdict (join, mux or QA crashed, cancelled, timed out, the save
+# failed) marks the chapter `retry` (`infra` + 1; finish or record-failure) and the sweep renders it again; the 3rd
+# infrastructure failure in a row holds it after all. Every failure path writes state, so re-dispatches are bounded.
+# Nothing is uploaded or recorded once the video is no longer `building` on main. A chapter folder without story.yml
+# (long/000-sample) is rendered for review only: no upload, no state. Every run also uploads the `long-<chapter id>`
+# artifact (final.mp4, qa.json, qa/report.md).
 #
 # Sweep (the backstop, on the schedule or dispatched with no chapter): tools/render_long_state.py sweep finds the coded
 # chapters of the videos in progress on main that were never rendered (no state entry), are `retry`, or whose merged
 # fix was never rendered (held, code newer than the hold), with no render-long run queued or running for them (run-name
-# `render-long <id>/ch<N>`), and dispatches at most 6; and re-dispatches assemble-long for a video `assembling` for over
-# 3 h with no L<NNN>-<slug>.mp4 in queue-long.
+# `render-long <id>/ch<N>`), and dispatches at most 6. Assembly: a `building` video whose chapters have all passed
+# turns `assembling`; a video `assembling` for over 3 h with no L<NNN>-<slug>.mp4 in queue-long and no assemble-long
+# run gets assemble_tries + 1; each is saved on main before assemble-long is dispatched. After 3 tries the video becomes
+# `held` (Accept freezes it; it waits for the owner) and nothing more is dispatched.
 #
 # Security (public repo): plan and render execute (or prepare) writer-authored Video.tsx, so they get `contents: read`
 # only, no secrets, no persisted git credentials, and only plan (which runs no video code) saves caches. finish,
@@ -46,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read      # read main, list the queue-long assets
+      contents: write     # commit state/render-long before an assemble-long dispatch
       actions: write      # list runs, dispatch render-long.yml / assemble-long.yml
     env:
       GH_TOKEN: ${{ github.token }}
@@ -76,6 +81,17 @@ jobs:
                 cmd=(gh workflow run render-long.yml -f chapter="$target" --ref main) ;;
               assemble)
                 if [[ ! "$target" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ ]]; then echo "bad line: $target" >> failed.txt; continue; fi
+                # re-checked and saved on a fresh main first: building -> assembling, or assemble_tries + 1, or held
+                # after 3 tries (then no dispatch); the dispatch happens only once that state is pushed
+                if ! bash tools/save_state.sh "Render-long: $target assemble (sweep)" \
+                    python tools/render_long_state.py assemble "$target" --out "$RUNNER_TEMP/assemble.json"; then
+                  echo "assemble $target (state not saved)" >> failed.txt; continue
+                fi
+                action=$(jq -r '.action' "$RUNNER_TEMP/assemble.json")
+                if [ "$action" = "held" ]; then
+                  echo "$target held: assembly failed 3 times (see the assemble-long runs)" >> failed.txt; continue
+                fi
+                if [ "$action" != "dispatch" ]; then echo "skipped: assemble $target ($action)"; continue; fi
                 cmd=(gh workflow run assemble-long.yml -f video="$target" --ref main) ;;
               *) echo "bad line: $what" >> failed.txt; continue ;;
             esac
@@ -84,7 +100,7 @@ jobs:
               if "${cmd[@]}" < /dev/null; then ok=1; break; fi
               if [ "$i" != 3 ]; then sleep $((i * 5)); fi
             done
-            if [ -n "$ok" ]; then echo "dispatched: $what $target"; else echo "$what $target" >> failed.txt; fi
+            if [ -n "$ok" ]; then echo "dispatched: $what $target"; else echo "dispatch failed after 3 tries: $what $target" >> failed.txt; fi
           done < todo.txt
           {
             echo "### render-long sweep"
@@ -93,7 +109,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -s failed.txt ]; then
-            while read -r f; do echo "::error::dispatch failed after 3 tries: $f"; done < failed.txt
+            while read -r f; do echo "::error::$f"; done < failed.txt
             exit 1
           fi
 
@@ -125,8 +141,8 @@ jobs:
       - name: Plan
         id: plan
         run: |
-          if ! [[ "$INPUT_CHAPTER" =~ ^[0-9]{3}-[a-z0-9-]+/ch[0-9]+$ ]]; then
-            echo "::error::chapter must look like 000-sample/ch1 (<NNN-slug>/ch<N>)"
+          if ! [[ "$INPUT_CHAPTER" =~ ^[0-9]{3}-[a-z0-9-]{3,50}/ch[1-9][0-9]?$ ]]; then
+            echo "::error::chapter must look like 001-some-slug/ch1 (<NNN-slug>/ch<N>)"
             exit 1
           fi
           # exit 1 with a message = the chapter's own files are wrong (a content failure, recorded by record-failure);
@@ -247,13 +263,18 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
-  # The plan rejected the chapter (content: held, attempts + 1, the plan's reason) or a chunk job failed or timed out
-  # (infrastructure: retry, attempts unchanged; the 3rd in a row holds it). No video code runs here.
+  # Every way a chapter run can end without finish recording it writes state here, so the infrastructure limit bounds
+  # the sweep's re-dispatches: the plan rejected the chapter (content: held, attempts + 1, the plan's reason); the plan
+  # failed or was cancelled, a chunk job failed, timed out or was cancelled, or finish did not record a verdict
+  # (cancelled, timed out, failed before Validate, or its save failed) - infrastructure: retry, attempts unchanged, the
+  # 3rd in a row holds it. No chapter code runs here.
   record-failure:
-    needs: [plan, render]
+    needs: [plan, render, finish]
     if: >-
-      always() && needs.plan.result == 'success' &&
-      (needs.plan.outputs.rejected != '' || needs.render.result == 'failure')
+      always() && inputs.chapter != '' && (
+      needs.plan.result == 'failure' || needs.plan.result == 'cancelled' || needs.plan.outputs.rejected != '' ||
+      needs.render.result == 'failure' || needs.render.result == 'cancelled' ||
+      (needs.render.result == 'success' && needs.finish.outputs.recorded != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -261,6 +282,9 @@ jobs:
     env:
       INPUT_CHAPTER: ${{ inputs.chapter }}
       REJECTED: ${{ needs.plan.outputs.rejected }}
+      PLAN_RESULT: ${{ needs.plan.result }}
+      RENDER_RESULT: ${{ needs.render.result }}
+      FINISH_RESULT: ${{ needs.finish.result }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -277,8 +301,12 @@ jobs:
           n=${INPUT_CHAPTER##*/ch}
           if [ -n "$REJECTED" ]; then
             status=held; reason=$REJECTED
+          elif [ "$PLAN_RESULT" != "success" ]; then
+            status=retry; reason="render-long plan $PLAN_RESULT (setup or crash, not the chapter's code)"
+          elif [ "$RENDER_RESULT" != "success" ]; then
+            status=retry; reason="render $RENDER_RESULT (a chunk job failed, timed out or was cancelled)"
           else
-            status=retry; reason="render failed (chunk job failed or timed out)"
+            status=retry; reason="render-long finish $FINISH_RESULT without recording a verdict (cancelled, timed out, failed before Validate, or the state save failed)"
           fi
           bash tools/save_state.sh "Render-long: $INPUT_CHAPTER $status" \
             python3 tools/render_long_state.py chapter "$vid" "$n" "$status" --reason="$reason" \
@@ -291,6 +319,9 @@ jobs:
     needs: [plan, render]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      # 'true' once the verdict is saved (or the chapter is review-only); anything else -> record-failure records retry
+      recorded: ${{ steps.save.outcome == 'success' || steps.input.outputs.record == 'false' }}
     permissions:
       contents: write     # commit state/render-long, upload to the long-parts release
       actions: write      # dispatch assemble-long.yml
@@ -315,8 +346,8 @@ jobs:
       - name: Validate the chapter input
         id: input
         run: |
-          if ! [[ "$INPUT_CHAPTER" =~ ^[0-9]{3}-[a-z0-9-]+/ch[0-9]+$ ]]; then
-            echo "::error::chapter must look like 000-sample/ch1 (<NNN-slug>/ch<N>)"
+          if ! [[ "$INPUT_CHAPTER" =~ ^[0-9]{3}-[a-z0-9-]{3,50}/ch[1-9][0-9]?$ ]]; then
+            echo "::error::chapter must look like 001-some-slug/ch1 (<NNN-slug>/ch<N>)"
             exit 1
           fi
           {
@@ -410,7 +441,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VID: ${{ steps.input.outputs.video }}
         run: |
+          # only while the video is building on main (a late or manual run of an assembling / queued / dropped / held
+          # video uploads nothing, and its Save records nothing)
+          git fetch -q --no-tags origin main
+          if git cat-file -e "FETCH_HEAD:state/render-long/$VID.json" 2> /dev/null; then
+            st=$(git show "FETCH_HEAD:state/render-long/$VID.json" | jq -r '.status // "building"')
+          else
+            st=building
+          fi
+          if [ "$st" != "building" ]; then echo "::notice::long/$VID is $st on main: the part is not uploaded"; exit 0; fi
           gh release view long-parts > /dev/null 2>&1 \
             || gh release create long-parts --prerelease --title long-parts --notes "Long-video chapter parts: L<NNN>-<slug>-ch<N>.mp4 per passed chapter (render-long.yml), joined by assemble-long.yml." \
             || true

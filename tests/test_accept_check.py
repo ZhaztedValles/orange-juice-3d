@@ -917,6 +917,17 @@ def test_long_retry_chapter_is_not_held_so_not_writer_fixable():
     assert lprobs(("M", "long/002-build-one/ch2/Video.tsx"), state=state) == []
 
 
+def test_long_held_video_frozen():
+    """assembly failed 3 times (render-long sweep): the video is held for the owner, the writer may not touch it"""
+    rs = {"chapters": {"1": {"status": "passed"}, "2": {"status": "held", "attempts": 1}}, "status": "held",
+          "reasons": ["assembly failed 3 times (see the assemble-long runs)"]}
+    ls = accept_check.long_state_of('title: "x"\n', rs, False)
+    assert ls == {"frozen": "render-long status held", "held": set()}
+    state = dict(LONG_STATE, **{"002-build-one": ls})
+    assert lprobs(("M", "long/002-build-one/ch2/Video.tsx"), state=state) == \
+        ["the writer may not change long/002-build-one: it is frozen (render-long status held)"]
+
+
 def test_shorts_paths_unchanged_by_long_rules():
     assert accept_check.long_path_problems([("A", "videos/006-new-story/Video.tsx")], LONG_STATE, LONG_MAIN) == []
 

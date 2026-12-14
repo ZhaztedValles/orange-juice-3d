@@ -75,6 +75,20 @@ def test_retry_chapter_is_neither_fixed_nor_dropped():
     assert p["action"] == "start" and p["id"] is None        # nothing to fix, code or drop; one video in progress
 
 
+def test_held_video_is_not_in_progress_but_counts_toward_the_start_limit():
+    # status held: assembly failed 3 times, waiting for the owner. No fix, no drop (even a chapter held twice), no code
+    held = {"status": "held", "reasons": ["assembly failed 3 times (see the assemble-long runs)"],
+            "chapters": {"1": ch("passed", 0), "2": ch("held", 2)}}
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=3), "coded": {1, 2}}})
+    p = plan(dirs=dirs, render={"002-lost-ship": held})
+    assert p["action"] == "start" and "1 long video(s)" in p["reason"]
+    dirs = base_dirs(**{"002-lost-ship": {"story": story(n=3), "coded": {1, 2}},
+                        "003-sea-fog": {"story": story(n=1), "coded": {1}}})
+    p = plan(dirs=dirs, render={"002-lost-ship": held,
+                                "003-sea-fog": {"status": "assembling", "chapters": {"1": ch("passed", 0)}}})
+    assert p["action"] == "none" and "2 long videos" in p["reason"]
+
+
 def test_claimed_held_chapter_is_not_fixed_again():
     dirs = base_dirs(**{"002-lost-ship": {"story": story(), "coded": {1, 2}}})
     p = plan(dirs=dirs, render={"002-lost-ship": {"status": "building", "chapters": {"2": ch("held", 1)}}},
