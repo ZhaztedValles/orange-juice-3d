@@ -1,0 +1,7 @@
+{
+ "branch": "claude/sweet-carson-4ajuyf",
+ "sha": "d08bcf0ce15f618cd25da707b52e0adbc58d3435",
+ "attempts": 1,
+ "parked": true,
+ "reason": "pytest"
+}
