@@ -463,7 +463,7 @@ jobs:
               echo "render-long.yml: $chapter"
               ok=""
               for i in 1 2 3; do
-                if gh workflow run render-long.yml -f chapter="$chapter" --ref main; then ok=1; break; fi
+                if gh workflow run render-long.yml -f chapter="$chapter" --ref main < /dev/null; then ok=1; break; fi
                 if [ "$i" != 3 ]; then sleep $((i * 5)); fi
               done
               if [ -z "$ok" ]; then
