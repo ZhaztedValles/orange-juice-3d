@@ -1,0 +1,7 @@
+{
+ "branch": "claude/sweet-carson-umkofo",
+ "sha": "e1532a76cbe73efaab7c940a4321b5e19bcb3569",
+ "attempts": 1,
+ "parked": true,
+ "reason": "pytest"
+}
