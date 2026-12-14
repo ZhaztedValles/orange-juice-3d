@@ -19,7 +19,9 @@ exactly these values.
 Create it at claude.ai/code → **Routines** → **New routine** → fill in the values above → **Create**.
 
 Runs can overlap (a run may take up to 2.5 hours). That is expected: `tools/today_long.py` reads the open writer
-branches, so two runs never take the same job, and a run with nothing to do stops at once without a branch.
+branches and gives consecutive runs different "slots" (from the UTC hour; only slot 0 starts or drops a video), so two
+runs do not take the same job, and `--still-mine` stops the second one if they ever do. A run with nothing to do stops
+at once without a branch.
 
 ## The daily post: cron-job.org "Orange Juice long post"
 
@@ -60,14 +62,21 @@ Every day at 9:00 AM Manila the **queue-report** workflow lists the long queue a
   a day ago.
 - **Orange Juice: long chapter held twice** - a chapter failed the render checks twice. The routine drops that video
   itself on its next run; nothing to do unless the issue stays open.
-- **Orange Juice: long video held** - every chapter passed but the assembly failed 3 times (or its queue upload was
-  lost). Nothing retries it: see "Clearing a held video" below.
+- **Orange Juice: long video held** - every chapter passed but the assembly found a problem (a bad chapter part,
+  length, loudness, thumbnail or upload: held at once, with the reasons in a "Long video <id> held at assembly"
+  issue), or an assembly run got stuck or lost 3 times in a row, or its queue upload was lost. Nothing retries it:
+  see "Clearing a held video" below.
 - **Orange Juice: long drop parked** - Accept rejected ("parked") a branch that drops a long video. While that branch
   exists, the routine never tries the drop again and the video sits on main forever. Read the reasons in the
   "Orange Juice: writer branch rejected" issue, then delete the branch on GitHub; the next run drops the video from a
   fresh branch.
 
-Each issue closes by itself once the problem is gone.
+Each of these issues closes by itself once the problem is gone. One more issue does NOT close by itself:
+
+- **Long video <id> held at assembly** - opened (or updated) by `assemble-long.yml` with the reasons the video was
+  held. Clear the video (below), then close the issue yourself.
+
+The "long queue empty" alert fires every day until the first new long video is queued; that's expected.
 
 ## Clearing a held video or chapter
 
@@ -80,10 +89,16 @@ the pencil icon, commit to `main`). It looks like:
  "status": "held", "reasons": ["assembly failed 3 times (see the assemble-long runs)"], "assemble_tries": 3}
 ```
 
-- **A held video** (`"status": "held"`): look at the failed `assemble-long` runs in the Actions tab first. Then set
+- **A held video** (`"status": "held"`): read the "Long video <id> held at assembly" issue (if there is one) and
+  the failed `assemble-long` runs in the Actions tab first. A problem the assembly found (a part, the length, the
+  loudness, the thumbnail, an upload) holds the video at once; only runs that got stuck or lost count toward the 3
+  tries. Then set
   - `"status": "building"` and delete `assemble_tries`, `assembling_since`, `held_at` and the top-level `reasons`, to
     try the assembly again: the render-long sweep (every 2 hours) assembles it, as long as its chapter parts are still
-    on the `long-parts` release. If the same problem comes back, it is held again after 3 tries.
+    on the `long-parts` release. The same problem holds it again (at once, or after 3 stuck runs).
+  - **a bad chapter part** (the issue names a chapter's length, size, frame rate, audio or loudness): also delete that
+    chapter's entry under `chapters` (e.g. the whole `"3": {...}`), with `"status": "building"` as above. The sweep
+    renders that chapter again, and the assembly follows once every chapter has passed.
   - or `"status": "dropped"`, to give it up: it is never assembled, posted or changed again, and it no longer counts
     toward the 2 videos the routine keeps going. (You may also set its ledger entry in `stories/ledger.yml` to
     `status: dropped` with a `reason`; the routine never reuses its number either way.)

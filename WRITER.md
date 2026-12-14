@@ -88,6 +88,7 @@ command -v espeak-ng || sudo apt-get install -y -q espeak-ng   # Kokoro fallback
 export REMOTION_TMP=/tmp/remotion-tmp GL=swangle
 git branch --show-current > /tmp/oj-branch     # the session branch, claude/...; it must start with claude/ and not claude/smoke-
 git fetch origin && git checkout -B "$(cat /tmp/oj-branch)" origin/main
+git config merge.conflictStyle diff3     # stories/ledger.yml merges by union: this keeps each entry's lines together
 ```
 
 3. If `/tmp/oj-branch` does not start with `claude/` (or starts with `claude/smoke-`), stop and finish with "the session

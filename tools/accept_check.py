@@ -73,7 +73,7 @@ STATUSES = ("A", "M", "D")
 WORKFLOW_RE = re.compile(r"\.github(?:/|$)", re.ASCII | re.IGNORECASE)
 LONG_PATH_RE = re.compile(r"long/(\d{3}-[a-z0-9-]{3,50})/(.+)", re.ASCII)
 LONG_SAMPLE = "000-sample"      # the hand-made sample (no story.yml): frozen, like the template 000-bridge
-LONG_START_RE = re.compile(r"story\.yml|SCRIPT\.md|meta\.yml|shared/[\w.-]+\.(?:ts|md)"
+LONG_START_RE = re.compile(r"story\.yml|SCRIPT\.md|meta\.yml|shared/[\w.-]+\.(?:ts|tsx|md)"
                            r"|ch[1-9]\d?/(?:SCRIPT\.md|chapter\.json|voice\.wav|words\.json)", re.ASCII)
 LONG_CODE_RE = re.compile(r"ch([1-9]\d?)/([\w.-]+\.(?:ts|tsx|json))", re.ASCII)
 LONG_START_ONLY = ("chapter.json", "words.json")     # written with the voice at the start stage, never by a chapter

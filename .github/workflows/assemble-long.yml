@@ -256,7 +256,8 @@ jobs:
               echo
             fi
             if [ "$saved" = 0 ] && [ "$action" = "held" ]; then
-              echo "state/render-long/$VID.json is \`held\`: the sweep does not dispatch it again."
+              echo "state/render-long/$VID.json is \`held\`: the sweep does not dispatch it again. A problem found by"
+              echo "assemble-long holds the video at once; the 3 tries apply only to runs that got stuck or were lost."
               echo
             fi
             echo "To retry:"
@@ -268,6 +269,8 @@ jobs:
             echo "  the sweep renders it again and assembly follows once every chapter has passed."
             echo "- a story.yml / meta.yml problem (thumbnail, description, title): fix the file on main, then set the"
             echo "  status back to \`assembling\` and run assemble-long."
+            echo
+            echo "This issue does not close by itself: close it once the video is cleared."
           } > "$RUNNER_TEMP/issue.md"
           bash tools/upsert_issue.sh "Long video $VID held at assembly" "$RUNNER_TEMP/issue.md" < /dev/null \
             || echo "::warning::could not open or update the issue"

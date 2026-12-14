@@ -171,10 +171,12 @@ jobs:
         id: paths
         run: python "$RUNNER_TEMP/trusted/tools/accept_check.py" --paths-only HEAD "$HEAD_SHA" | tee -a "$RUNNER_TEMP/problems.txt"
 
+      # diff3: stories/ledger.yml merges with merge=union (.gitattributes); the default style splits a union around
+      # the lines two new entries share and interleaves them. The merged-tree check validates the ledger either way.
       - name: Merge the branch into main (not committed)
         id: merge
         run: |
-          git merge -q --no-commit --no-ff "$HEAD_SHA" || {
+          git -c merge.conflictStyle=diff3 merge -q --no-commit --no-ff "$HEAD_SHA" || {
             echo "The branch does not merge cleanly into main" | tee -a "$RUNNER_TEMP/problems.txt"; exit 1; }
 
       # Node, Remotion's browser and the Kenney models, all from main's own lockfile and scripts (the branch cannot
@@ -373,7 +375,7 @@ jobs:
       - name: Merge the branch into main (not committed yet)
         id: merge
         run: |
-          git merge -q --no-commit --no-ff "$HEAD_SHA" || {
+          git -c merge.conflictStyle=diff3 merge -q --no-commit --no-ff "$HEAD_SHA" || {
             echo "The branch does not merge cleanly into main" | tee -a "$RUNNER_TEMP/problems.txt"; exit 1; }
 
       - name: Merged tree (main's checker; static, no video code runs)
@@ -431,7 +433,7 @@ jobs:
             # here is not recorded either: the next run's check sees the same main and records it
             python "$RUNNER_TEMP/trusted/tools/accept_check.py" --paths-only "$(git rev-parse origin/main)" "$HEAD_SHA" \
               | tee -a "$RUNNER_TEMP/problems.txt"
-            git merge -q -m "Accept $BRANCH: merge main" -m "$trailer" origin/main
+            git -c merge.conflictStyle=diff3 merge -q -m "Accept $BRANCH: merge main" -m "$trailer" origin/main
           done
           echo "pushed=true" >> "$GITHUB_OUTPUT"
 
@@ -516,7 +518,7 @@ jobs:
               echo "### Merge failed for \`$BRANCH\`, not for its content - main unchanged, branch kept, attempt $ATTEMPT for this sha: counted; parked after 5, until then the next scheduled run retries"
             elif [ "$DISPATCHED" != "success" ]; then
               if [ -s "$RUNNER_TEMP/long-failed.txt" ]; then
-                echo "### \`$BRANCH\` merged into main; these long render dispatches failed after 3 tries each - re-run each by hand: \`gh workflow run render-long.yml -f chapter=<id>/ch<N> --ref main\` (the next Accept run does NOT)"
+                echo "### \`$BRANCH\` merged into main; these long render dispatches failed after 3 tries each - the render-long sweep re-dispatches them within about 2 h (the next Accept run does NOT); to render sooner: \`gh workflow run render-long.yml -f chapter=<id>/ch<N> --ref main\`"
                 echo '```'
                 cat "$RUNNER_TEMP/long-failed.txt"
                 echo '```'

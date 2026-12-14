@@ -2,3 +2,7 @@
 *.glb binary
 *.png binary
 *.jpg binary
+# the Shorts and the long writer both append entries: keep both sides' new lines instead of a conflict. Merge with
+# merge.conflictStyle=diff3 (Accept and the writers do), or the union is split around the lines two entries share and
+# interleaves them; Accept re-validates the merged ledger, and tools/ledger.py rejects the repeated keys that leaves.
+stories/ledger.yml merge=union

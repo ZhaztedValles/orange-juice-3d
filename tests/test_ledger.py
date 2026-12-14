@@ -2,6 +2,7 @@ import shutil
 import subprocess
 import sys
 
+import pytest
 import yaml
 
 from tools import ledger
@@ -379,3 +380,64 @@ def test_video_problems_ignores_long_entries():
     assert ledger.video_problems("001-napoleon-rise", [LONG]) == ["no coded entry in stories/ledger.yml for video "
                                                                   "'001-napoleon-rise'"]
     assert ledger.video_problems("001-dancing-bridge", [GOOD, LONG]) == []
+
+
+# ---------------------------------------------------------------- merge=union (.gitattributes)
+
+def _entry_yaml(e):
+    return yaml.safe_dump([e], sort_keys=False, allow_unicode=True)
+
+
+def test_two_branches_appending_ledger_entries_merge_cleanly(tmp_path):
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    repo = tmp_path / "repo"
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, check=True,
+                              capture_output=True, text=True).stdout
+
+    (repo / "stories").mkdir(parents=True)
+    shutil.copy(root / ".gitattributes", repo / ".gitattributes")
+    ledger_path = repo / "stories" / "ledger.yml"
+    ledger_path.write_text(_entry_yaml(GOOD), encoding="utf-8", newline="\n")
+    git("init", "-q", "-b", "main", ".")
+    git("config", "core.autocrlf", "false")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    short = {**GOOD, "id": "002-glass-rain", "video": "002-glass-rain", "topics": ["glass", "rain", "storm"],
+             "claim": "A storm once rained tiny glass beads over a desert town"}
+    long_ = {**GOOD, "id": "L002-lost-colony", "video": "long/002-lost-colony", "topics": ["roanoke", "colony"],
+             "claim": "An English colony in America vanished leaving one carved word", "kind": "mystery",
+             "category": "history", "living_people": []}
+    for branch, e in (("shorts", short), ("long", long_)):
+        git("checkout", "-q", "-b", branch, "main")
+        with open(ledger_path, "a", encoding="utf-8", newline="\n") as f:
+            f.write(_entry_yaml(e))
+        git("commit", "-q", "-am", branch)
+    git("checkout", "-q", "main")
+    git("branch", "plain", "main")
+    # as Accept merges (diff3 keeps each side's block whole); both appended at the end: a conflict without merge=union
+    git("-c", "merge.conflictStyle=diff3", "merge", "-q", "--no-edit", "shorts")
+    git("-c", "merge.conflictStyle=diff3", "merge", "-q", "--no-edit", "long")
+    entries, banned = ledger.load(repo)
+    assert [e["id"] for e in entries] == ["001-dancing-bridge", "002-glass-rain", "L002-lost-colony"]
+    assert entries[1] == short and entries[2] == long_
+    assert ledger.problems(entries, BANNED) == []
+    # the default style interleaves the two entries around their shared lines: the ledger check rejects the result
+    git("checkout", "-q", "plain")
+    git("-c", "merge.conflictStyle=merge", "merge", "-q", "--no-edit", "shorts")
+    git("-c", "merge.conflictStyle=merge", "merge", "-q", "--no-edit", "long")
+    try:
+        entries, _ = ledger.load(repo)
+    except ValueError as e:
+        assert "duplicate key" in str(e)
+    else:
+        assert ledger.problems(entries, BANNED)
+
+
+def test_a_repeated_key_is_invalid_yaml():
+    text = _entry_yaml(GOOD).replace("  status: coded\n", "  status: coded\n  status: dropped\n")
+    assert "status: dropped" in text
+    with pytest.raises(ValueError, match="duplicate key 'status'"):
+        ledger.parse_list(text, "ledger.yml")

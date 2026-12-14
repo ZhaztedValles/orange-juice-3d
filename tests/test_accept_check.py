@@ -817,8 +817,13 @@ def test_long_start_branch_paths_ok():
 def test_long_start_branch_with_a_coded_chapter_rejected():
     errs = lprobs(*[("A", f"long/003-new-rise/{f}") for f in START_FILES], ("A", "long/003-new-rise/ch1/Video.tsx"))
     assert len(errs) == 1 and "long/003-new-rise/ch1/Video.tsx" in errs[0] and "start-stage" in errs[0]
-    for bad in ("shared/x.tsx", "notes.txt", "ch1/sub/a.ts", "shared/deep/a.ts", "ch1/shots.json"):
+    for bad in ("shared/x.js", "notes.txt", "ch1/sub/a.ts", "shared/deep/a.ts", "ch1/shots.json"):
         assert lprobs(("A", f"long/003-new-rise/{bad}")), bad
+
+
+def test_long_start_branch_may_add_shared_tsx():
+    # long_check and docs/video-format.md allow shared/*.ts and *.tsx alike
+    assert lprobs(*[("A", f"long/003-new-rise/{f}") for f in START_FILES + ("shared/Banner.tsx",)]) == []
 
 
 def test_long_new_folder_number_must_beat_main():

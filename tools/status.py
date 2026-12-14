@@ -10,8 +10,9 @@ Long videos (long/<NNN-slug>/, state/render-long, the queue-long release):
                                          1 day ago (never before the first long post)
   "Orange Juice: long chapter held twice" a chapter of a long video being built is held with attempts >= 2 (the long
                                          writer drops that video on its next run)
-  "Orange Juice: long video held"        a long video's render-long status is `held` (assembly failed 3 times, or its
-                                         queue upload was lost); it waits for the owner (how to clear it is in the issue)
+  "Orange Juice: long video held"        a long video's render-long status is `held` (assemble-long found a problem -
+                                         held at once -, its runs got stuck or lost 3 times, or its queue upload was
+                                         lost); it waits for the owner (how to clear it is in the issue)
   "Orange Juice: long drop parked"       a writer branch that drops a long video was parked by Accept: until it is
                                          deleted or pushed again the long writer skips that video and it stays on main
 The run summary also lists the long queue depth and every long video being made (chapters passed / held / retry).
@@ -126,13 +127,16 @@ def long_alerts(long_queued, last_long_post, render_long, stories, posted_long, 
              "running).", ""] + twice)))
     if held:
         out.append((T_LONG_HELD, "\n".join(
-            ["These long videos are held: every chapter passed, but the assembly failed 3 times or the queue upload "
-             "was lost. Nothing retries them; they wait for you (and they count toward the 2 long videos the writer "
-             "keeps going, so 2 held videos stop new ones).", ""] + held +
+            ["These long videos are held: every chapter passed, but the assembly found a problem (held at once; the "
+             "reasons are also in the \"Long video <id> held at assembly\" issue, which you close yourself), its "
+             "runs got stuck or lost 3 times, or the queue upload was lost. Nothing retries them; they wait for you "
+             "(and they count toward the 2 long videos the writer keeps going, so 2 held videos stop new ones).",
+             ""] + held +
             ["", "To clear one, edit its `state/render-long/<id>.json` on main:",
              "- `\"status\": \"building\"` (and delete `assemble_tries`, `assembling_since`, `held_at` and `reasons`) "
              "to try the assembly again: the next render-long sweep (every 2 hours) assembles it, if its chapter "
-             "parts are still on the `long-parts` release;",
+             "parts are still on the `long-parts` release; for a bad chapter part, also delete that chapter's "
+             "entry under `chapters`, so the sweep renders it again;",
              "- `\"status\": \"dropped\"` to give it up: it is then never assembled, posted or changed again (you "
              "may also set its ledger entry to dropped)."])))
     if parked_drops:

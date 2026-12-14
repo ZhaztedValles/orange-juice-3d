@@ -1,6 +1,6 @@
 """Long-video render state: state/render-long/<NNN-slug>.json =
-{"chapters": {"<N>": {"status": "passed"|"held", "attempts": n, "reasons": [...], "updated": iso}
-              | {"status": "retry", "infra": k, "attempts": n, "reasons": [...], "updated": iso}},
+{"chapters": {"<N>": {"status": "passed"|"held", "attempts": n, "reasons": [...], "updated": iso, "sha": commit}
+              | {"status": "retry", "infra": k, "attempts": n, "reasons": [...], "updated": iso, "sha": commit}},
  "status": "building"|"assembling"|"queued"|"dropped"|"held", "assembling_since": iso (once assembling),
  "assemble_tries": n (backstop re-dispatches of assemble-long), "reasons": [...] (a held video)}.
 Read by tools/accept_check.py (assembling / queued / dropped / held freeze the folder) and tools/today_long.py (a held
@@ -9,8 +9,11 @@ held video is not in progress but still counts toward the start limit).
 
 Usage:
   python tools/render_long_state.py [--state-dir state] [--long-dir long] chapter ID N passed|held|retry
-         [--reason TEXT ...] [--reasons-file F] [--out FILE]
-      record one chapter render (render-long.yml). A hold (QA gate fail, broken mix, plan rejection) adds 1 to
+         [--reason TEXT ...] [--reasons-file F] [--sha COMMIT] [--out FILE]
+      record one chapter render (render-long.yml). `sha` is the source commit the run rendered (github.sha): a
+      chapter's `sha` is that of its last content verdict (passed / held; a retry keeps the one before), and a verdict
+      or retry for a chapter whose last record is a content verdict at the same sha is ignored (two runs of the same
+      code, e.g. Accept's dispatch and the sweep's, must not count a hold twice). A hold (QA gate fail, broken mix, plan rejection) adds 1 to
       attempts and keeps the reasons; a pass keeps the attempts count and clears the reasons; a retry (infrastructure
       failure) keeps attempts and counts `infra`, and the 3rd in a row is a hold (see set_chapter). A video without status becomes `building`. When this pass makes every
       chapter of long/<ID>/story.yml passed and the video is building, its status becomes `assembling` (Accept freezes
@@ -21,7 +24,9 @@ Usage:
   python tools/render_long_state.py sweep [--now ISO]
       the backstop (render-long.yml on its schedule): from main as checked out (HEAD, fetch-depth 0), the running
       render-long / assemble-long runs (gh run list) and the queue-long release, print one line per dispatch to make:
-      `chapter <NNN-slug>/ch<N>` (at most SWEEP_CAP) and `assemble <NNN-slug>`. Prints nothing when config.yml has
+      `chapter <NNN-slug>/ch<N>` (at most SWEEP_CAP), `assemble <NNN-slug>`, `hold <NNN-slug>` and
+      `delete-part <L-id>-ch<N>.mp4` (an orphan part in long-parts: its folder is gone from main or its state is
+      `dropped`; at most ORPHAN_CAP, none when long-parts cannot be listed). Prints nothing when config.yml has
       `paused: true`, and exits 1 (nothing printed) when main or the render-long runs cannot be read.
       `assemble <id>` is for a video `assembling` for over 3 h with no queue-long video and no assemble-long run, or a
       `building` video whose story chapters have all passed (self-healing). `hold <id>` is for a video `queued` for
@@ -64,6 +69,10 @@ ASSEMBLE_TRIES = 3                      # backstop re-dispatches of assemble-lon
 ASSEMBLE_REASON = "assembly failed 3 times (see the assemble-long runs)"
 QUEUED_AFTER = timedelta(hours=2)      # a queued video with no L<id>.mp4 in queue-long after this long: held
 QUEUED_LOST_REASON = "queued but nothing in queue-long (assembly upload lost)"
+ORPHAN_CAP = 12                         # orphan long-parts assets deleted per sweep
+PART_RE = re.compile(r"L(\d{3}-[a-z0-9-]{3,50})-ch([1-9]\d?)\.mp4", re.ASCII)   # a long-parts asset
+SHA_RE = re.compile(r"[0-9a-f]{7,64}", re.ASCII)
+CONTENT = ("passed", "held")
 RUN_TITLE = "render-long {}"            # render-long.yml's run-name for a chapter run (`render-long <id>/ch<N>`)
 
 
@@ -113,12 +122,21 @@ def save(state_dir, vid, st):
         f.write(json.dumps(st, indent=1) + "\n")
 
 
-def set_chapter(st, n, status, reasons=(), now=None):
+def duplicate(st, n, sha):
+    """True when chapter n's last record in `st` is a content verdict (passed / held) of the same source commit `sha`:
+    another run rendered the same code, so its result must not be recorded again (no second attempt)"""
+    chs = (st or {}).get("chapters") if isinstance(st, dict) else None
+    c = chs.get(str(n)) if isinstance(chs, dict) else None
+    return bool(sha) and isinstance(c, dict) and c.get("status") in CONTENT and c.get("sha") == sha
+
+
+def set_chapter(st, n, status, reasons=(), now=None, sha=None):
     """a new state from `st` (None = no state yet) with chapter n's result; pure. passed / held are content verdicts
     (held: attempts + 1 and the reasons; passed keeps attempts). retry is an infrastructure failure (a chunk job or
     finish crashed with no gate verdict): {"status": "retry", "infra": k, "attempts": unchanged, "updated"}, k counting
     the infrastructure failures since the last content verdict; the INFRA_LIMIT-th one holds the chapter instead
-    (attempts + 1, INFRA_REASON), so a chapter that only ever crashes the renderer still reaches the writer."""
+    (attempts + 1, INFRA_REASON), so a chapter that only ever crashes the renderer still reaches the writer.
+    sha (the rendered source commit) is stored with a content verdict; a retry keeps the previous one."""
     if status not in CHAPTER_STATUSES:
         raise ValueError(f"status must be one of {CHAPTER_STATUSES}, not {status!r}")
     if not CH_RE.fullmatch(str(n)):
@@ -139,12 +157,16 @@ def set_chapter(st, n, status, reasons=(), now=None):
         if infra < INFRA_LIMIT:
             chapters[str(n)] = {"status": "retry", "infra": infra, "attempts": attempts, "reasons": list(reasons),
                                 "updated": _iso(_now(now))}
+            if prev.get("sha"):
+                chapters[str(n)]["sha"] = prev["sha"]
         else:
             status, reasons = "held", [INFRA_REASON]
     if status != "retry":
         attempts += 1 if status == "held" else 0
         chapters[str(n)] = {"status": status, "attempts": attempts,
                             "reasons": list(reasons) if status == "held" else [], "updated": _iso(_now(now))}
+        if sha:
+            chapters[str(n)]["sha"] = sha
     st["chapters"] = dict(sorted(chapters.items(), key=lambda kv: int(kv[0]) if CH_RE.fullmatch(kv[0]) else 999))
     if st.get("status") is None:
         st["status"] = "building"
@@ -168,9 +190,12 @@ def all_passed(st, chapters):
                                   for n in chapters)
 
 
-def record(state_dir, long_dir, vid, n, status, reasons=(), now=None):
-    """write chapter n's result for long/<vid>; returns {"id", "chapter", "recorded", "assemble", "state"}"""
+def record(state_dir, long_dir, vid, n, status, reasons=(), now=None, sha=None):
+    """write chapter n's result for long/<vid> (sha: the source commit rendered); returns {"id", "chapter",
+    "recorded", "assemble", "state"}"""
     _check(vid, n)
+    if sha is not None and not SHA_RE.fullmatch(str(sha)):
+        raise ValueError(f"{sha!r} is not a commit sha")
     if not CHAPTER_ID_RE.fullmatch(f"{vid}/ch{n}"):
         raise ValueError(f"{vid}/ch{n} is not a long chapter id")
     n = int(n)
@@ -183,7 +208,12 @@ def record(state_dir, long_dir, vid, n, status, reasons=(), now=None):
     if prev is not None and prev.get("status") not in BUILDING:
         out["note"] = f"long/{vid} is {prev.get('status')}, no longer building: nothing recorded"
         return out
-    st = set_chapter(prev, n, status, reasons, now)
+    if duplicate(prev, n, sha):
+        out["note"] = (f"chapter {n} of long/{vid} already has a {prev['chapters'][str(n)]['status']} verdict for "
+                       f"{sha}: a second run of the same code, nothing recorded")
+        out["state"] = prev
+        return out
+    st = set_chapter(prev, n, status, reasons, now, sha)
     if status == "passed" and st.get("status") in BUILDING:
         import yaml
         if all_passed(st, story_chapters(yaml.safe_load(story_path.read_text(encoding="utf-8")))):
@@ -348,14 +378,39 @@ def sweep_plan(long_dirs, render_long, posted_long, code_times, runs, assemble_r
     return {"chapters": chapters, "assemble": assemble, "held": held}
 
 
+def orphan_parts(long_dirs, render_long, part_names, cap=ORPHAN_CAP):
+    """the long-parts assets L<id>-ch<N>.mp4 to delete (at most `cap`, sorted); pure. An asset is an orphan when
+    long/<id>/ is no longer on main (a dropped and deleted video) or its render state is `dropped`. part_names = the
+    asset names, None when the release cannot be listed (then nothing)."""
+    if part_names is None:
+        return []
+    out = []
+    for name in sorted(set(part_names)):
+        m = PART_RE.fullmatch(name) if isinstance(name, str) else None
+        if not m:
+            continue
+        fid, st = m.group(1), render_long.get(m.group(1))
+        if fid not in long_dirs or (isinstance(st, dict) and st.get("status") == "dropped"):
+            out.append(name)
+    return out[:cap]
+
+
+def _gh_parts(gh=None):
+    """the asset names of the long-parts release; raises when gh fails or the release is missing"""
+    gh = gh or (lambda *a: subprocess.run(["gh", *a], capture_output=True, text=True, check=True).stdout)
+    assets = json.loads(gh("release", "view", "long-parts", "--json", "assets"))["assets"]
+    return [a["name"] for a in assets]
+
+
 def _gh_runs(workflow, gh=None):
     """[{status, displayTitle}] of the workflow's recent runs; raises when gh fails"""
     gh = gh or (lambda *a: subprocess.run(["gh", *a], capture_output=True, text=True, check=True).stdout)
     return json.loads(gh("run", "list", "--workflow", workflow, "--limit", "200", "--json", "status,displayTitle"))
 
 
-def sweep(repo=ROOT, now=None, gh=None, queue_names=None):
-    """the sweep's dispatch lines; raises when main or the render-long runs cannot be read"""
+def sweep(repo=ROOT, now=None, gh=None, queue_names=None, part_names=None):
+    """the sweep's dispatch lines; raises when main or the render-long runs cannot be read. part_names: the long-parts
+    assets (default: listed with gh; when that fails, no orphan is deleted)"""
     sys.path.insert(0, str(ROOT / "tools"))
     sys.path.insert(0, str(ROOT / "autopilot"))
     import today_long
@@ -377,10 +432,17 @@ def sweep(repo=ROOT, now=None, gh=None, queue_names=None):
         except Exception as e:  # noqa: BLE001 - an unreadable queue only blocks the assembly backstop
             print(f"note: cannot read the queue-long release ({' '.join(str(e).split())[:120]})", file=sys.stderr)
             queue_names = None
+    if part_names is None:
+        try:
+            part_names = _gh_parts(gh)
+        except Exception as e:  # noqa: BLE001 - an unreadable long-parts release: no orphan deleted this time
+            print(f"note: cannot list the long-parts release ({' '.join(str(e).split())[:120]})", file=sys.stderr)
+            part_names = None
     p = sweep_plan(base["long_dirs"], base["render_long"], base["posted_long"], base["code_times"], runs, aruns,
                    queue_names, now)
     return ([f"chapter {c}" for c in p["chapters"]] + [f"assemble {v}" for v in p["assemble"]]
-            + [f"hold {v}" for v in p["held"]])
+            + [f"hold {v}" for v in p["held"]]
+            + [f"delete-part {n}" for n in orphan_parts(base["long_dirs"], base["render_long"], part_names)])
 
 
 def main(argv):
@@ -394,6 +456,7 @@ def main(argv):
     c.add_argument("status", choices=CHAPTER_STATUSES)
     c.add_argument("--reason", action="append", default=[])
     c.add_argument("--reasons-file")
+    c.add_argument("--sha", help="the source commit the run rendered (github.sha)")
     c.add_argument("--out")
     s = sub.add_parser("sweep")
     s.add_argument("--now")
@@ -433,7 +496,7 @@ def main(argv):
     if a.reasons_file:
         reasons += [l.strip() for l in Path(a.reasons_file).read_text(encoding="utf-8").splitlines() if l.strip()]
     try:
-        out = record(a.state_dir, a.long_dir, a.id, a.n, a.status, reasons)
+        out = record(a.state_dir, a.long_dir, a.id, a.n, a.status, reasons, sha=a.sha or None)
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2

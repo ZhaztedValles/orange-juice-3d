@@ -129,10 +129,30 @@ def banned_hit(claim, banned):
     return None
 
 
+class _StrictLoader(yaml.SafeLoader):
+    """safe_load that rejects a mapping with a repeated key (PyYAML keeps the last one silently). stories/ledger.yml
+    merges with merge=union (.gitattributes): two branches that changed the same line of one entry would leave both
+    lines, and this makes that an error instead of a silent last-wins."""
+
+
+def _strict_mapping(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
+        seen.add(key)
+    return loader.construct_mapping(node, deep)
+
+
+_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _strict_mapping)
+
+
 def parse_list(text, name):
-    """the YAML list in `text` (a file called `name`); empty counts as []; raises ValueError for invalid YAML or a non-list"""
+    """the YAML list in `text` (a file called `name`); empty counts as []; raises ValueError for invalid YAML (a
+    repeated key included) or a non-list"""
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - a SafeLoader subclass
     except yaml.YAMLError as e:
         raise ValueError(f"{name} is not valid YAML: {' '.join(str(e).split())}") from e
     if data is None:

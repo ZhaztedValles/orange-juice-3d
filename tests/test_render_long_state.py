@@ -306,7 +306,7 @@ def test_sweep_reads_main_and_runs(tmp_path):
         return json.dumps([{"status": "queued", "displayTitle": f"render-long {VID}/ch2"}])
 
     assert rls.sweep(repo, now=T0, gh=gh, queue_names=[]) == [f"chapter {VID}/ch1"]
-    assert {c[c.index("--workflow") + 1] for c in calls} == {"render-long.yml", "assemble-long.yml"}
+    assert {c[c.index("--workflow") + 1] for c in calls if "--workflow" in c} == {"render-long.yml", "assemble-long.yml"}
 
     (repo / "config.yml").write_text("paused: true\n", encoding="utf-8")
     _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "pause")
@@ -482,3 +482,92 @@ def test_hold_queued_rechecks_the_state(tmp_path, capsys):
         assert rls.queued_lost_step(queued_state(status=status), now=T0)[1] == "skip"
     assert rls.main(["--state-dir", str(sd), "hold-queued", VID]) == 0
     assert json.loads(capsys.readouterr().out)["action"] == "skip"
+
+
+# ---------------------------------------------------------------- the rendered commit: one verdict per sha
+
+SHA_A, SHA_B = "a" * 40, "b" * 40
+
+
+def test_a_second_verdict_for_the_same_sha_is_ignored(tmp_path):
+    sd, ld = make_long(tmp_path)
+    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, sha=SHA_A)
+    assert r["recorded"] and r["state"]["chapters"]["2"]["sha"] == SHA_A
+    # Accept's dispatch and the sweep's rendered the same commit: the second hold does not count again
+    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, sha=SHA_A)
+    assert not r["recorded"] and SHA_A in r["note"]
+    assert rls.load(sd, VID)["chapters"]["2"]["attempts"] == 1
+    r = rls.record(sd, ld, VID, 2, "passed", now=T0, sha=SHA_A)               # nor does a flaky pass of the same code
+    assert not r["recorded"] and rls.load(sd, VID)["chapters"]["2"]["status"] == "held"
+    r = rls.record(sd, ld, VID, 2, "retry", ["chunk crashed"], now=T0, sha=SHA_A)
+    assert not r["recorded"]                                                  # nor a crash of the duplicate run
+    # a fix merged: a new commit is a new verdict
+    r = rls.record(sd, ld, VID, 2, "held", ["pops"], now=T0, sha=SHA_B)
+    assert r["recorded"] and r["state"]["chapters"]["2"]["attempts"] == 2
+
+
+def test_a_retry_keeps_the_last_verdict_sha_and_never_blocks_a_new_verdict(tmp_path):
+    sd, ld = make_long(tmp_path)
+    rls.record(sd, ld, VID, 1, "held", ["x"], now=T0, sha=SHA_A)
+    r = rls.record(sd, ld, VID, 1, "retry", ["crash"], now=T0, sha=SHA_B)
+    assert r["recorded"] and r["state"]["chapters"]["1"]["status"] == "retry"
+    assert r["state"]["chapters"]["1"]["sha"] == SHA_A
+    r = rls.record(sd, ld, VID, 1, "held", ["y"], now=T0, sha=SHA_B)          # the re-render of B counts
+    assert r["recorded"] and r["state"]["chapters"]["1"]["attempts"] == 2 and r["state"]["chapters"]["1"]["sha"] == SHA_B
+
+
+def test_no_sha_records_as_before_and_a_bad_sha_is_rejected(tmp_path):
+    sd, ld = make_long(tmp_path)
+    rls.record(sd, ld, VID, 1, "held", ["x"], now=T0)
+    r = rls.record(sd, ld, VID, 1, "held", ["x"], now=T0)
+    assert r["recorded"] and "sha" not in r["state"]["chapters"]["1"] and r["state"]["chapters"]["1"]["attempts"] == 2
+    with pytest.raises(ValueError):
+        rls.record(sd, ld, VID, 1, "held", ["x"], now=T0, sha="$(evil)")
+
+
+def test_cli_chapter_sha(tmp_path):
+    sd, ld = make_long(tmp_path, n=2)
+    cmd = [sys.executable, str(ROOT / "tools" / "render_long_state.py"), "--state-dir", str(sd), "--long-dir", str(ld),
+           "chapter", VID, "1", "held", "--reason", "r", "--sha", SHA_A]
+    assert subprocess.run(cmd, capture_output=True, text=True).returncode == 0
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    assert r.returncode == 0 and json.loads(r.stdout)["recorded"] is False
+    assert rls.load(sd, VID)["chapters"]["1"]["attempts"] == 1
+
+
+# ---------------------------------------------------------------- orphan parts in long-parts
+
+def test_orphan_parts_of_a_deleted_or_dropped_video():
+    d = dirs(**{VID: {"story": story(3), "coded": {1}}, "003-sea-fog": {"story": story(2), "coded": {1}}})
+    names = [f"L{VID}-ch1.mp4", "L003-sea-fog-ch1.mp4", "L004-gone-away-ch1.mp4", "L004-gone-away-ch2.mp4",
+             "L004-gone-away.mp4", "notes.txt"]
+    assert rls.orphan_parts(d, {}, names) == ["L004-gone-away-ch1.mp4", "L004-gone-away-ch2.mp4"]
+    render = {"003-sea-fog": {"status": "dropped", "chapters": {}}, VID: {"status": "held", "chapters": {}}}
+    assert rls.orphan_parts(d, render, names) == ["L003-sea-fog-ch1.mp4", "L004-gone-away-ch1.mp4",
+                                                  "L004-gone-away-ch2.mp4"]
+    assert rls.orphan_parts(d, render, None) == []                    # the release cannot be listed: nothing
+    many = [f"L009-old-one-ch{i}.mp4" for i in range(1, 21)]
+    assert len(rls.orphan_parts(d, {}, many)) == rls.ORPHAN_CAP == 12
+
+
+def test_sweep_lists_orphan_parts_and_skips_them_when_the_release_cannot_be_read(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "long" / VID).mkdir(parents=True)
+    (repo / "long" / VID / "story.yml").write_text(yaml.safe_dump(story(2)), encoding="utf-8")
+    (repo / "config.yml").write_text("paused: false\n", encoding="utf-8")
+    _git(repo.parent, "init", "-q", str(repo))
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+    parts = {"assets": [{"name": f"L{VID}-ch1.mp4"}, {"name": "L005-dropped-one-ch3.mp4"}]}
+
+    def gh(*args):
+        if args[:2] == ("release", "view"):
+            return json.dumps(parts)
+        return "[]"
+    assert rls.sweep(repo, now=T0, gh=gh, queue_names=[]) == ["delete-part L005-dropped-one-ch3.mp4"]
+
+    def no_release(*args):
+        if args[:2] == ("release", "view"):
+            raise subprocess.CalledProcessError(1, "gh")
+        return "[]"
+    assert rls.sweep(repo, now=T0, gh=no_release, queue_names=[]) == []
