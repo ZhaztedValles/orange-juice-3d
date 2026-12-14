@@ -129,15 +129,23 @@ def test_queue_yml_budget_counts_utf8_bytes():
     assert short["description"].startswith("\u00e9" * 100 + "\n\n0:00")
 
 
-def test_queue_yml_does_not_list_sources_twice():
-    m = meta(description="A story.\n\nSources:\nhttps://en.wikipedia.org/wiki/A")
-    q = al.queue_yml(m, story(), [100.0] * 6)
-    assert q["description"].count("Sources:") == 1 and q["description"].endswith("8:20 Chapter 6")
-    m = meta(description="See https://www.britannica.com/topic/B for more.")
-    assert "Sources:" not in al.queue_yml(m, story(), [100.0] * 6)["description"]
-    m = meta(description="Our SOURCES: below.")
-    assert al.queue_yml(m, story(), [100.0] * 6)["description"].count("https://") == 0
-    assert al.queue_yml(meta(), story(), [100.0] * 6)["description"].count("Sources:") == 1
+def test_queue_yml_replaces_a_trailing_sources_block():
+    ours = "Sources:\nhttps://en.wikipedia.org/wiki/A\nhttps://www.britannica.com/topic/B"
+    for block in ("Sources:\nhttps://en.wikipedia.org/wiki/A", "SOURCES:\n\n- https://x.org/1\n2. https://y.org/2\n",
+                  "Source: https://x.org/1", "sources :\n  * https://x.org/1\n\n"):
+        q = al.queue_yml(meta(description="A story.\n\n" + block), story(), [100.0] * 6)
+        assert q["description"].startswith("A story.\n\n0:00 Chapter 1")
+        assert q["description"].endswith("8:20 Chapter 6\n\n" + ours)
+        assert q["description"].lower().count("source") == 1
+    # inline links and mid-prose mentions stay, and our list is still added
+    for prose in ("See https://www.britannica.com/topic/B for more.", "Our SOURCES: below.",
+                  "Sources: the archives.\nThen more prose.", "Sources:\nthe city archive"):
+        q = al.queue_yml(meta(description=prose), story(), [100.0] * 6)
+        assert q["description"].startswith(prose + "\n\n0:00") and q["description"].endswith(ours)
+    # only the last heading counts
+    q = al.queue_yml(meta(description="Sources: vary.\nText.\nSources:\nhttps://x.org/1"), story(), [100.0] * 6)
+    assert q["description"].startswith("Sources: vary.\nText.\n\n0:00")
+    assert al.strip_sources_block("No list here.") == "No list here."
 
 
 def test_timestamps_need_titles():

@@ -132,24 +132,37 @@ def _cut(text, n):
     return cut.rstrip(".,;:-") + "\u2026"
 
 
-def _has_sources(prose, urls):
-    """True when the writer's description already lists its sources (a "Sources:" heading or any source URL)"""
-    return bool(re.search(r"sources\s*:", prose, re.I)) or any(u in prose for u in urls)
+SOURCES_HEAD_RE = re.compile(r"^\s*sources?\s*:", re.I)
+SOURCE_ITEM_RE = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])?\s*(?:https?://\S+)?\s*$", re.I)
+
+
+def strip_sources_block(prose):
+    """the writer's description without a trailing sources block: the last line starting `Sources:` / `Source:` and
+    everything after it, when what follows the heading is only URLs, list markers and blank lines (a heading line
+    may carry URLs itself). Anything else (inline links, a mention of sources mid-prose) stays."""
+    lines = prose.split("\n")
+    for i in range(len(lines) - 1, -1, -1):
+        if SOURCES_HEAD_RE.match(lines[i]):
+            rest = SOURCES_HEAD_RE.sub("", lines[i], count=1)
+            if all(SOURCE_ITEM_RE.match(x) for x in [rest] + lines[i + 1:]):
+                return "\n".join(lines[:i]).rstrip()
+            return prose
+    return prose
 
 
 def queue_yml(meta, story, durations, footer=""):
     """the queue-long .yml {title, description, tags}: description = meta.yml description, a blank line, the chapter
-    timestamps, a blank line, "Sources:" and the meta.yml source URLs (left out when the description already has a
-    "Sources:" heading or one of the URLs). common.youtube_description adds the channel footer, so with `footer` the
+    timestamps, a blank line, "Sources:" and the meta.yml source URLs (a trailing sources block of the writer's own is
+    replaced, see strip_sources_block; inline links stay). common.youtube_description adds the channel footer, so with `footer` the
     description is fitted to YouTube's 5,000 UTF-8 bytes: the writer's prose is cut at a word (with an ellipsis),
     never the timestamps or the sources; raises ValueError when even PROSE_MIN bytes of prose do not fit. Trailing
     tags are dropped until ",".join(tags) fits TAGS_MAX."""
     titles = [t for _, t in chapters_of(story)]
     stamps = timestamps(durations, titles)
     urls = [str(u).strip() for u in meta.get("sources") or [] if str(u).strip()]
-    prose = _clean(str(meta.get("description") or "").strip())
+    prose = _clean(strip_sources_block(str(meta.get("description") or "").strip()))
     tail = "\n\n" + stamps
-    if urls and not _has_sources(prose, urls):
+    if urls:
         tail += "\n\n" + "Sources:\n" + "\n".join(urls)
     tail = _clean(tail)
     footer = str(footer or "").strip()

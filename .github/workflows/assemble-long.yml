@@ -124,7 +124,8 @@ jobs:
           fi
 
       # jpg, then mp4, then yml last (an mp4 without its yml is never posted): each confirmed present at its size
-      # before the next. --clobber only on a file's first attempt; a confirmed file is never deleted or re-added.
+      # before the next; a stale L<id>.yml is deleted (and confirmed gone) before the mp4. --clobber only on a file's
+      # first attempt; a retry deletes only an asset of the wrong size; a confirmed file is never deleted or re-added.
       - name: Upload to queue-long
         id: upload
         if: steps.queue.outputs.action == 'queued'
@@ -135,19 +136,36 @@ jobs:
           gh release view queue-long > /dev/null 2>&1 < /dev/null \
             || gh release create queue-long --prerelease --title queue-long --notes "Long-video queue: <id>.mp4 + <id>.yml (+ <id>.jpg thumbnail) per long video. Posted automatically, then removed." < /dev/null \
             || true
+          names_in_queue() { gh release view queue-long --json assets --jq '.assets[].name' < /dev/null; }
           for ext in jpg mp4 yml; do
             f="L$VID.$ext"
             want=$(stat -c %s "out/$f")
+            if [ "$ext" = "mp4" ]; then
+              # a stale L<id>.yml must not pair with the new mp4 before our yml lands: delete it, confirm it is gone
+              gone=""
+              for i in 1 2 3; do
+                if names=$(names_in_queue); then
+                  if ! grep -Fxq "L$VID.yml" <<< "$names"; then gone=1; break; fi
+                  gh release delete-asset queue-long "L$VID.yml" --yes < /dev/null || true
+                fi
+                if [ "$i" != 3 ]; then sleep $((i * 5)); fi
+              done
+              if [ -z "$gone" ]; then echo "::error::a stale L$VID.yml in queue-long could not be removed"; exit 1; fi
+            fi
             ok=""
             for i in 1 2 3; do
-              if [ "$(size_in_queue "$f" || true)" != "$want" ]; then
-                # --clobber only on the first attempt (replaces a stale or broken asset of that name); a retry never
-                # replaces anything, so a file that did land is never deleted and re-added
-                if [ "$i" = 1 ]; then clob=(--clobber); else clob=(); fi
-                gh release upload queue-long "out/$f" "${clob[@]}" < /dev/null || true
+              have=$(size_in_queue "$f" || true)
+              if [ "$have" = "$want" ]; then ok=1; break; fi
+              if [ "$i" = 1 ]; then
+                # --clobber only on the first attempt (replaces a stale asset of that name)
+                gh release upload queue-long "out/$f" --clobber < /dev/null || true
+              else
+                # a retry: an asset of the wrong size (a broken upload) is deleted first, then uploaded again
+                if [ -n "$have" ]; then gh release delete-asset queue-long "$f" --yes < /dev/null || true; fi
+                gh release upload queue-long "out/$f" < /dev/null || true
               fi
               if [ "$(size_in_queue "$f" || true)" = "$want" ]; then ok=1; break; fi
-              sleep $((i * 10))
+              if [ "$i" != 3 ]; then sleep $((i * 10)); fi
             done
             if [ -z "$ok" ]; then echo "::error::$f is not in queue-long after 3 tries"; exit 1; fi
             echo "confirmed: $f ($want bytes)"
@@ -201,10 +219,10 @@ jobs:
             # take back whatever reached queue-long, yml first (without it nothing posts), then confirm none is left
             for ext in yml mp4 jpg; do
               for i in 1 2 3; do
-                names=$(gh release view queue-long --json assets --jq '.assets[].name' < /dev/null) || { sleep $((i * 5)); continue; }
+                names=$(gh release view queue-long --json assets --jq '.assets[].name' < /dev/null) || { if [ "$i" != 3 ]; then sleep $((i * 5)); fi; continue; }
                 if ! grep -Fxq "L$VID.$ext" <<< "$names"; then break; fi
                 gh release delete-asset queue-long "L$VID.$ext" --yes < /dev/null || true
-                sleep $((i * 2))
+                if [ "$i" != 3 ]; then sleep $((i * 2)); fi
               done
             done
             if names=$(gh release view queue-long --json assets --jq '.assets[].name' < /dev/null); then
@@ -237,7 +255,11 @@ jobs:
               echo "render-long sweep holds it after 2 h; if it stays \`assembling\`, the sweep re-dispatches assemble-long."
               echo
             fi
-            echo "state/render-long/$VID.json is \`held\`: the sweep does not dispatch it again. To retry:"
+            if [ "$saved" = 0 ] && [ "$action" = "held" ]; then
+              echo "state/render-long/$VID.json is \`held\`: the sweep does not dispatch it again."
+              echo
+            fi
+            echo "To retry:"
             echo
             echo "- an upload or download failure, or a crash: set the status back to \`assembling\` and run assemble-long"
             echo "  with video=$VID (the parts are still in long-parts)."
