@@ -145,8 +145,10 @@ bottom 20 % of the frame, where the subtitles sit.
 - Engine pixel sizes (ink, lens blur, grain, card rim) scale by `pxScale(width, height) = min(width, height) / 1080`,
   so they are specified at the 1080-px short side and equal the Shorts' pixel values at 1920x1080. A bloom MIP chain is
   sized for a fixed 1080-px short side.
-- `python tools/render_plan.py --long-chapter long/<NNN-slug>/ch<N>` plans the render; `render-long.yml` renders it
-  (dispatch only). `long/000-sample/ch1` is the bridge Short re-framed as the sample chapter (a render sample, not a
+- `python tools/render_plan.py --long-chapter long/<NNN-slug>/ch<N>` plans the render; `render-long.yml` renders it,
+  uploads a passing chapter to the `long-parts` release, records passed / held in `state/render-long/<NNN-slug>.json`
+  and dispatches `assemble-long.yml` once every chapter has passed (its 2-hourly sweep re-dispatches renders that never
+  happened). `long/000-sample/ch1` is the bridge Short re-framed as the sample chapter (a render sample, not a
   long video: it has no `story.yml` and is not checked by `long_check`). `long/001-napoleon-rise` is the worked example.
 
 ## `audio.json`

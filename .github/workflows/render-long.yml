@@ -1,28 +1,101 @@
-# Render one long 16:9 chapter (long/<NNN-slug>/ch<N>, composition ojl-<NNN-slug>-ch<N>, 1920x1080) for review.
-# Same shape as render.yml: plan -> 16 parallel chunk renders -> finish (check the pieces, join, mix, mux, QA, gate).
-# Dispatch only. It never queues, posts, writes state, commits, or re-dispatches: the result is the `long-<chapter id>`
-# artifact (final.mp4, qa.json, qa/report.md) and a pass / fail gate verdict in the log and the job summary.
+# Render one long 16:9 chapter (long/<NNN-slug>/ch<N>, composition ojl-<NNN-slug>-ch<N>, 1920x1080) and record it.
+# Same shape as render.yml: plan -> 16 parallel chunk renders -> finish (check the pieces, join, mix, mux, QA, gate),
+# then: a pass uploads final.mp4 as L<NNN>-<slug>-ch<N>.mp4 to the `long-parts` prerelease and marks the chapter
+# passed in state/render-long/<NNN-slug>.json; a gate fail (or a mix the chapter's audio.json breaks) holds it (attempts
+# + 1, the gate's reasons). When that makes every chapter of story.yml passed, the video turns `assembling` (Accept
+# freezes it) and, once that is saved, assemble-long.yml is dispatched. A chunk that fails or times out holds the
+# chapter too (held-on-render-failure). A chapter folder without story.yml (long/000-sample) is rendered for review
+# only: no upload, no state. Every run also uploads the `long-<chapter id>` artifact (final.mp4, qa.json, qa/report.md).
 #
-# Security (public repo): the render jobs execute writer-authored Video.tsx, so every job gets `contents: read` only, no
-# secrets, no persisted git credentials, and only plan (which runs no video code) saves caches. The chapter input is
-# validated against a strict pattern before anything uses it and only ever reaches scripts through `env:`.
+# Sweep (the backstop, on the schedule or dispatched with no chapter): tools/render_long_state.py sweep finds the coded
+# chapters of the videos in progress on main that were never rendered (no state entry) or whose merged fix was never
+# rendered (held, code newer than the hold), with no render-long run queued or running for them (run-name
+# `render-long <id>/ch<N>`), and dispatches at most 6; and re-dispatches assemble-long for a video `assembling` for over
+# 3 h with no L<NNN>-<slug>.mp4 in queue-long.
+#
+# Security (public repo): plan and render execute (or prepare) writer-authored Video.tsx, so they get `contents: read`
+# only, no secrets, no persisted git credentials, and only plan (which runs no video code) saves caches. finish,
+# held-on-render-failure and sweep hold the write permissions and never run video code (ffmpeg and the repo's Python
+# only); their checkouts do not persist credentials (tools/save_state.sh sets the push credential). The chapter input
+# is validated against a strict pattern before anything uses it and only ever reaches scripts through `env:`.
 name: render-long
+run-name: render-long ${{ inputs.chapter || 'sweep' }}
 
 on:
   workflow_dispatch:
     inputs:
       chapter:
-        description: "Long chapter to render, <NNN-slug>/ch<N> (e.g. 000-sample/ch1)"
-        required: true
+        description: "Long chapter to render, <NNN-slug>/ch<N> (e.g. 000-sample/ch1); empty = sweep"
+        default: ""
+        required: false
+  schedule:
+    - cron: "17 */2 * * *"     # the sweep, every 2 h (off :00 / :30, where GitHub's cron is busiest)
 
 concurrency:
-  group: oj-render-long-${{ inputs.chapter }}  # one per chapter: queued renders of other chapters must not cancel each other
+  group: oj-render-long-${{ inputs.chapter || 'sweep' }}  # one per chapter: renders of other chapters must not cancel each other
   cancel-in-progress: false
 
 permissions: {}
 
 jobs:
+  sweep:
+    if: inputs.chapter == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read      # read main, list the queue-long assets
+      actions: write      # list runs, dispatch render-long.yml / assemble-long.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0              # first-parent commit times of the held chapters
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Sweep
+        run: |
+          python tools/render_long_state.py sweep > todo.txt
+          echo "to dispatch:"; cat todo.txt
+          : > failed.txt
+          while read -r what target; do
+            case "$what" in
+              chapter)
+                if [[ ! "$target" =~ ^[0-9]{3}-[a-z0-9-]{3,50}/ch[1-9][0-9]?$ ]]; then echo "bad line: $target" >> failed.txt; continue; fi
+                cmd=(gh workflow run render-long.yml -f chapter="$target" --ref main) ;;
+              assemble)
+                if [[ ! "$target" =~ ^[0-9]{3}-[a-z0-9-]{3,50}$ ]]; then echo "bad line: $target" >> failed.txt; continue; fi
+                cmd=(gh workflow run assemble-long.yml -f video="$target" --ref main) ;;
+              *) echo "bad line: $what" >> failed.txt; continue ;;
+            esac
+            ok=""
+            for i in 1 2 3; do
+              if "${cmd[@]}" < /dev/null; then ok=1; break; fi
+              if [ "$i" != 3 ]; then sleep $((i * 5)); fi
+            done
+            if [ -n "$ok" ]; then echo "dispatched: $what $target"; else echo "$what $target" >> failed.txt; fi
+          done < todo.txt
+          {
+            echo "### render-long sweep"
+            echo '```'
+            if [ -s todo.txt ]; then cat todo.txt; else echo "nothing to dispatch"; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -s failed.txt ]; then
+            while read -r f; do echo "::error::dispatch failed after 3 tries: $f"; done < failed.txt
+            exit 1
+          fi
+
   plan:
+    if: inputs.chapter != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -154,12 +227,43 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  # A chunk failed or timed out: hold the chapter so the writer fixes it (no video code runs here)
+  held-on-render-failure:
+    needs: [plan, render]
+    if: always() && needs.plan.result == 'success' && needs.render.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write     # commit state/render-long
+    env:
+      INPUT_CHAPTER: ${{ inputs.chapter }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$INPUT_CHAPTER" =~ ^[0-9]{3}-[a-z0-9-]{3,50}/ch[1-9][0-9]?$ ]]; then
+            echo "::error::chapter must look like 001-some-slug/ch1"; exit 1
+          fi
+          vid=${INPUT_CHAPTER%/ch*}
+          n=${INPUT_CHAPTER##*/ch}
+          bash tools/save_state.sh "Render-long: $INPUT_CHAPTER held" \
+            python3 tools/render_long_state.py chapter "$vid" "$n" held --reason "render failed (chunk job failed or timed out)" \
+            --out "$RUNNER_TEMP/record.json"
+          echo "::error::$INPUT_CHAPTER held: render failed (chunk job failed or timed out)"
+          exit 1
+
   finish:
     needs: [plan, render]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: read
+      contents: write     # commit state/render-long, upload to the long-parts release
+      actions: write      # dispatch assemble-long.yml
     env:
       CHAPTER: ${{ needs.plan.outputs.chapter }}
       FRAMES: ${{ needs.plan.outputs.frames }}
@@ -179,11 +283,18 @@ jobs:
         run: command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; }
 
       - name: Validate the chapter input
+        id: input
         run: |
           if ! [[ "$INPUT_CHAPTER" =~ ^[0-9]{3}-[a-z0-9-]+/ch[0-9]+$ ]]; then
             echo "::error::chapter must look like 000-sample/ch1 (<NNN-slug>/ch<N>)"
             exit 1
           fi
+          {
+            echo "video=${INPUT_CHAPTER%/ch*}"
+            echo "n=${INPUT_CHAPTER##*/ch}"
+            # a chapter of a long video (story.yml) is recorded; anything else (long/000-sample) is review only
+            if [ -f "long/${INPUT_CHAPTER%/ch*}/story.yml" ]; then echo "record=true"; else echo "record=false"; fi
+          } >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:
@@ -220,7 +331,6 @@ jobs:
           python scripts/short_qa.py final.mp4 qa "long/$INPUT_CHAPTER/shots.json" --json qa.json
           cat qa.json
 
-      # Reported, never acted on: the artifact below is uploaded either way and the run goes red at the end on a fail
       - name: Gate
         id: gate
         run: |
@@ -241,6 +351,81 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # pass -> passed; QA fail or a mix the chapter's audio.json breaks -> held; anything else (join, mux, QA crash) is
+      # infrastructure: no state, so the sweep renders the chapter again. Review-only chapters (no story.yml): nothing.
+      - name: Decide
+        id: decide
+        if: always() && steps.join.outcome == 'success' && steps.input.outputs.record == 'true'
+        env:
+          GATE: ${{ steps.gate.outputs.result }}
+          MIX: ${{ steps.mix.outcome }}
+        run: |
+          if [ "$GATE" = "pass" ]; then
+            echo "status=passed" >> "$GITHUB_OUTPUT"
+          elif [ "$GATE" = "fail" ]; then
+            echo "status=held" >> "$GITHUB_OUTPUT"
+          elif [ "$MIX" = "failure" ]; then
+            { echo "build_mix failed:"; tail -n 5 mix_err.txt; } > reasons.txt
+            echo "status=held" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=error" >> "$GITHUB_OUTPUT"
+          fi
+
+      # before the state says passed, so a passed chapter always has its part in long-parts
+      - name: Store the chapter
+        id: store
+        if: always() && steps.decide.outputs.status == 'passed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view long-parts > /dev/null 2>&1 \
+            || gh release create long-parts --prerelease --title long-parts --notes "Long-video chapter parts: L<NNN>-<slug>-ch<N>.mp4 per passed chapter (render-long.yml), joined by assemble-long.yml." \
+            || true
+          cp final.mp4 "L$CHAPTER.mp4"
+          gh release upload long-parts "L$CHAPTER.mp4" --clobber
+
+      # re-made on a fresh main each try (tools/save_state.sh with a command): chapters of one video share the file
+      - name: Save render state
+        id: save
+        if: >-
+          always() && (steps.store.outcome == 'success' || steps.decide.outputs.status == 'held')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.decide.outputs.status }}
+          VID: ${{ steps.input.outputs.video }}
+          N: ${{ steps.input.outputs.n }}
+        run: |
+          cp reasons.txt "$RUNNER_TEMP/reasons.txt" 2>/dev/null || : > "$RUNNER_TEMP/reasons.txt"
+          args=(chapter "$VID" "$N" "$STATUS" --out "$RUNNER_TEMP/record.json")
+          if [ "$STATUS" = "held" ]; then args+=(--reasons-file "$RUNNER_TEMP/reasons.txt"); fi
+          bash tools/save_state.sh "Render-long: $INPUT_CHAPTER $STATUS" python tools/render_long_state.py "${args[@]}"
+          cat "$RUNNER_TEMP/record.json"
+          echo "assemble=$(jq -r '.assemble' "$RUNNER_TEMP/record.json")" >> "$GITHUB_OUTPUT"
+          if [ "$STATUS" = "held" ]; then
+            while read -r r; do
+              if [ -n "$r" ]; then echo "::error::$INPUT_CHAPTER held: $r"; fi
+            done < "$RUNNER_TEMP/reasons.txt"
+          fi
+
+      # every chapter passed and `assembling` is saved (Accept freezes the folder first); a dispatch that fails 3 times is
+      # retried by the sweep once the video has been assembling for 3 h with nothing in queue-long
+      - name: Assemble
+        if: always() && steps.save.outcome == 'success' && steps.save.outputs.assemble == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VID: ${{ steps.input.outputs.video }}
+        run: |
+          for i in 1 2 3; do
+            if gh workflow run assemble-long.yml -f video="$VID" --ref main < /dev/null; then
+              echo "::notice::every chapter of $VID passed: assemble-long dispatched"; exit 0
+            fi
+            if [ "$i" != 3 ]; then sleep $((i * 5)); fi
+          done
+          echo "::error::assemble-long dispatch failed after 3 tries for $VID (the sweep retries after 3 h)"
+          exit 1
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -252,10 +437,12 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - name: Fail the run when the gate failed
-        if: always() && steps.gate.outputs.result == 'fail'
+      - name: Fail the run when the gate failed or the chapter is held
+        if: always() && (steps.gate.outputs.result == 'fail' || steps.decide.outputs.status == 'held')
         run: |
-          while read -r r; do
-            if [ -n "$r" ]; then echo "::error::$CHAPTER gate: $r"; fi
-          done < reasons.txt
+          if [ -f reasons.txt ]; then
+            while read -r r; do
+              if [ -n "$r" ]; then echo "::error::$CHAPTER: $r"; fi
+            done < reasons.txt
+          fi
           exit 1
