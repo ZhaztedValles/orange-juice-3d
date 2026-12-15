@@ -1,0 +1,7 @@
+{
+ "branch": "claude/jolly-mendel-hxl22k",
+ "sha": "56e3128f162ac2fc1de7b7a4fb3aadab8f935dbf",
+ "attempts": 1,
+ "parked": true,
+ "reason": "pytest"
+}
