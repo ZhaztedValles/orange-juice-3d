@@ -709,3 +709,17 @@
   date: "2026-12-14"
   kind: "true"
   category: rescue
+- id: 052-bleriot-no-compass
+  claim: "On the twenty-fifth of July 1909 Louis Bleriot flew his small monoplane from near Calais to Dover in about half an hour with no compass, lost sight of both coasts for about ten minutes after outflying the escorting destroyer Escopette, and found his landing field at Northfall Meadow near Dover Castle because the Le Matin journalist Charles Fontaine was waving a large French flag there."
+  topics: [bleriot-channel-flight, bleriot-xi, northfall-meadow, english-channel]
+  sources:
+    - https://en.wikipedia.org/wiki/Louis_Bl%C3%A9riot
+    - https://www.rafmuseum.org.uk/blog/louis-bl-riot-and-the-first-channel-crossing/
+    - https://centennialofflight.net/essay/Explorers_Record_Setters_and_Daredevils/Bleriort_1909/EX1.htm
+  scores: {strange: 4, obscurity: 3, people: 4, visual: 5, provable: 5}
+  status: coded
+  reason: ""
+  video: 052-bleriot-no-compass
+  date: "2026-12-16"
+  kind: "countdown"
+  category: aviation
