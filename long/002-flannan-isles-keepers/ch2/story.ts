@@ -59,8 +59,8 @@ export const SHOTS: ShotDef[] = [
   { id: 9, a: 1072, b: 1165, light: "day", set: "island", night: true }, // the flashes over the night sea
   { id: 10, a: 1165, b: 1232, light: "day", set: "island" },     // "a problem": the keepers at the gate
   { id: 11, a: 1232, b: 1347, light: "day", set: "island" },     // no radio, no cable: the rock alone in the ocean
-  { id: 12, a: 1347, b: 1462, light: "day", set: "island" },     // no way to call for help
-  { id: 13, a: 1462, b: 1686, light: "day", set: "lewis" },      // Roderick MacKenzie watching from Lewis
+  { id: 12, a: 1347, b: 1464, light: "day", set: "island" },     // no way to call for help
+  { id: 13, a: 1464, b: 1686, light: "day", set: "lewis" },      // Roderick MacKenzie watching from Lewis
   { id: 14, a: 1686, b: 1750, light: "day", set: "island" },     // three keepers on the rock
   { id: 15, a: 1750, b: 1835, light: "day", set: "lewis" },      // the fourth ashore at Breasclete
   { id: 16, a: 1835, b: 1935, light: "day", set: "island" },     // the Hesperus
@@ -71,8 +71,8 @@ export const SHOTS: ShotDef[] = [
   { id: 21, a: 2353, b: 2405, light: "day", set: "lewis" },      // his wife and four children
   { id: 22, a: 2405, b: 2466, light: "day", set: "island" },     // Thomas Marshall on the gallery
   { id: 23, a: 2466, b: 2642, light: "day", set: "rooms" },      // Donald McArthur in the kitchen
-  { id: 24, a: 2642, b: 2808, light: "day", set: "lewis" },      // Joseph Moore ashore, waiting for the ship
-  { id: 25, a: 2808, b: TOTAL, light: "day", set: "lewis" },     // the first to discover...
+  { id: 24, a: 2642, b: 2812, light: "day", set: "lewis" },      // Joseph Moore ashore, waiting for the ship
+  { id: 25, a: 2812, b: TOTAL, light: "day", set: "lewis" },     // the first to discover...
 ];
 /** crossfades at the time jumps (to the office, to the night of the first light, back to day, to December 1900) */
 export const XFADE: Record<number, number> = { 2: 8, 8: 10, 10: 10, 20: 8 };
@@ -163,10 +163,11 @@ const CAMS: Record<number, Key[]> = {
     { f: 218, s: (f) => dolly(ELp(4, 4.2, 24), ELp(-1, 5.5, -2), pushK(f, 218, 0.0015), { fov: 30 }) },
     { f: 262, dur: 80, s: (f) => dolly(ELp(5, 3.4, 30), ELp(-1, 7.5, -2), pushK(f, 262, 0.0012), { fov: 34 }) },
   ],
-  // 4: the island from high in the south: from the east landing across to the west landing
+  // 4: the island from high in the south over the east landing; cut on "of the island and one on the west" to the
+  // west side from the south-west (the cut lands on the subtitle change)
   4: [
-    { f: 355, s: (f) => ({ pos: [80, 300, 640], look: [150, 20, 30], fov: 22 }) },
-    { f: 455, dur: 40, s: (f) => truck({ pos: [-20, 300, 640], look: [-150, 20, 90], fov: 22 }, f, 455, -0.08, 0) },
+    { f: 355, s: (f) => truck({ pos: [80, 300, 640], look: [150, 20, 30], fov: 22 }, f, 355, -0.06, 0) },
+    { f: 443, cut: true, s: (f) => truck({ pos: [-330, 230, 560], look: [-160, 20, 90], fov: 24 }, f, 443, 0.08, 0) },
   ],
   // 5: low on the water behind the landing boat rowing in to the west landing
   5: [{ f: 493, s: (f) => dolly(WLp(9, 2.4, 52), WLp(1, 5, 8), pushK(f, 493, 0.0018), { fov: 30 }) }],
@@ -188,7 +189,7 @@ const CAMS: Record<number, Key[]> = {
   // 7: the white tower from its foot, then back to the tower with the house attached
   7: [
     { f: 765, s: (f) => dolly([-6, TOP + 1.4, 11], [0, TOP + 21, 0], pushK(f, 765, 0.0012), { fov: 40 }) },
-    { f: 855, dur: 40, s: (f) => dolly([-34, TOP + 7, 52], [4, TOP + 9, 2], pushK(f, 855, 0.0012), { fov: 30 }) },
+    { f: 820, cut: true, s: (f) => dolly([-34, TOP + 7, 52], [4, TOP + 9, 2], pushK(f, 820, 0.0012), { fov: 30 }) },
   ],
   // 8: night, the lamp room: the burner is lit; push on the flame
   8: [
@@ -206,9 +207,10 @@ const CAMS: Record<number, Key[]> = {
     { f: 1347, s: (f) => dolly([0.6, TOP + 1.65, 21.8], [0, TOP + 1.55, 18.8], pushK(f, 1347, 0.002), { fov: 30 }) },
     { f: 1404, cut: true, s: (f) => dolly([0.25, TOP + 1.62, 20.6], [0, TOP + 1.6, 18.8], pushK(f, 1404, 0.0025), { fov: 30, roll: -0.03 }) },
   ],
-  // 13: Lewis: MacKenzie on his hill; then over his shoulder to the far rock on the horizon
+  // 13: Lewis: MacKenzie on his hill, the sea behind him; cut close on his name; then over his shoulder to the far rock
   13: [
-    { f: 1462, s: (f) => dolly(MG(-3.4, 1.7, 1.2), MG(0, 1.45, 0), pushK(f, 1462, 0.002), { fov: 30 }) },
+    { f: 1464, s: (f) => dolly(MG(9, 2.4, 6), MG(-2, 1.5, 0), pushK(f, 1464, 0.0018), { fov: 32 }) },
+    { f: 1524, cut: true, s: (f) => dolly(MG(-3.4, 1.7, 1.2), MG(0, 1.45, 0), pushK(f, 1524, 0.002), { fov: 30 }) },
     { f: 1578, cut: true, s: (f) => dolly(MG(1.6, 2.0, 3.2), [-40, 52, 10], pushK(f, 1578, 0.0004), { fov: 9 }) },
   ],
   // 14: three keepers on the turf below the tower
@@ -244,11 +246,11 @@ const CAMS: Record<number, Key[]> = {
   // 24: Moore at the shore with his bag, looking out to sea; cut to his profile and the far horizon
   24: [
     { f: 2642, s: (f) => dolly(SG(-26, 1.9, 4.5), SG(-19.5, 1.5, 0), pushK(f, 2642, 0.002), { fov: 30 }) },
-    { f: 2748, cut: true, s: (f) => dolly(SG(-14.5, 1.9, 3.5), SG(-24, 1.4, -0.5), pushK(f, 2748, 0.0015), { fov: 30 }) },
+    { f: 2752, cut: true, s: (f) => dolly(SG(-14.5, 1.9, 3.5), SG(-24, 1.4, -0.5), pushK(f, 2752, 0.0015), { fov: 30 }) },
   ],
   // 25: close on Moore; cut to the far rock on the grey horizon, the slowest push
   25: [
-    { f: 2808, s: (f) => dolly(SG(-22.3, 1.5, 1.1), SG(-19.5, 1.3, 0), pushK(f, 2808, 0.0025), { fov: 30 }) },
+    { f: 2812, s: (f) => dolly(SG(-22.3, 1.5, 1.1), SG(-19.5, 1.3, 0), pushK(f, 2812, 0.0025), { fov: 30 }) },
     { f: 2864, cut: true, s: (f) => dolly(SG(-21, 3.2, 0.5), [-40, 50, 10], pushK(f, 2864, 0.0006), { fov: 8 }) },
   ],
 };
@@ -273,7 +275,8 @@ export const DOF: Dof[] = [
   { f: 1165, cInf: 8, focus: () => [0, TOP + 1.5, 19] },       // the keepers at the gate
   { f: 1232, cInf: 0 },                                        // the lonely rock
   { f: 1347, cInf: 12, focus: () => [0, TOP + 1.6, 18.8] },    // Ducat CU
-  { f: 1462, cInf: 10, focus: () => MG(0, 1.5, 0) },     // MacKenzie
+  { f: 1464, cInf: 4, focus: () => MG(0, 1.5, 0) },      // MacKenzie on his hill
+  { f: 1524, cInf: 10, focus: () => MG(0, 1.5, 0) },     // MacKenzie close
   { f: 1578, cInf: 0 },                                        // the far rock
   { f: 1686, cInf: 4, focus: () => [0, TOP + 1.5, 31] },       // three keepers
   { f: 1750, cInf: 6, focus: () => SG(3.2, 1.5, 0) },   // Moore at his door
@@ -290,8 +293,8 @@ export const DOF: Dof[] = [
   { f: 2466, cInf: 9, focus: () => R(0.2, 1.4, -0.5) },        // McArthur
   { f: 2566, cInf: 12, focus: () => R(0.05, 1.5, -0.5) },
   { f: 2642, cInf: 7, focus: () => SG(-19.5, 1.5, 0) }, // Moore at the shore
-  { f: 2748, cInf: 5, focus: () => SG(-19.5, 1.5, 0) },
-  { f: 2808, cInf: 12, focus: () => SG(-19.5, 1.6, 0) },
+  { f: 2752, cInf: 5, focus: () => SG(-19.5, 1.5, 0) },
+  { f: 2812, cInf: 12, focus: () => SG(-19.5, 1.6, 0) },
   { f: 2864, cInf: 0 },                                        // the far rock
 ];
 export const dofAt = (f: number) => {
