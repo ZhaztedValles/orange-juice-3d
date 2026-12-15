@@ -144,6 +144,13 @@ const truck = (s: Shot, f: number, f0: number, dx: number, dz: number): Shot => 
   const u = f - f0;
   return { ...s, pos: [s.pos[0] + dx * u, s.pos[1], s.pos[2] + dz * u], look: [s.look[0] + dx * u, s.look[1], s.look[2] + dz * u] };
 };
+/** a slow arc: pos swings around the look point's vertical axis by `rate` radians per frame since f0 (keeps near-still
+ *  holds moving so a subtitle change never stands out as a pop) */
+const arc = (s: Shot, f: number, f0: number, rate: number): Shot => {
+  const a = rate * (f - f0), c = Math.cos(a), n = Math.sin(a);
+  const dx = s.pos[0] - s.look[0], dz = s.pos[2] - s.look[2];
+  return { ...s, pos: [s.look[0] + dx * c - dz * n, s.pos[1], s.look[2] + dx * n + dz * c] };
+};
 const R = (x: number, y: number, z: number) => at(ROOMS, x, y, z);
 const O = (x: number, y: number, z: number) => at(OFFICE, x, y, z);
 /** east landing frame: a along the cliff (ET), o out to sea (EO) */
@@ -165,8 +172,8 @@ const CAMS: Record<number, Key[]> = {
   ],
   // 4: the island from high in the south: from the east landing across to the west landing
   4: [
-    { f: 355, s: (f) => ({ pos: [80, 300, 640], look: [150, 20, 30], fov: 22 }) },
-    { f: 455, dur: 40, s: (f) => truck({ pos: [-20, 300, 640], look: [-150, 20, 90], fov: 22 }, f, 455, -0.08, 0) },
+    { f: 355, s: (f) => truck(dolly([80, 300, 640], [150, 20, 30], pushK(f, 355, 0.0015), { fov: 22 }), f, 355, -0.6, 0) },
+    { f: 455, dur: 40, s: (f) => truck({ pos: [-20, 300, 640], look: [-150, 20, 90], fov: 22 }, f, 455, -0.6, 0) },
   ],
   // 5: low on the water behind the landing boat rowing in to the west landing
   5: [{ f: 493, s: (f) => dolly(WLp(9, 2.4, 52), WLp(1, 5, 8), pushK(f, 493, 0.0018), { fov: 30 }) }],
@@ -187,8 +194,8 @@ const CAMS: Record<number, Key[]> = {
   ],
   // 7: the white tower from its foot, then back to the tower with the house attached
   7: [
-    { f: 765, s: (f) => dolly([-6, TOP + 1.4, 11], [0, TOP + 21, 0], pushK(f, 765, 0.0012), { fov: 40 }) },
-    { f: 855, dur: 40, s: (f) => dolly([-34, TOP + 7, 52], [4, TOP + 9, 2], pushK(f, 855, 0.0012), { fov: 30 }) },
+    { f: 765, s: (f) => arc(dolly([-6, TOP + 1.4, 11], [0, TOP + 13 + 0.09 * (f - 765), 0], pushK(f, 765, 0.0012), { fov: 40 }), f, 765, 0.003) },
+    { f: 855, dur: 40, s: (f) => arc(dolly([-34, TOP + 7, 52], [4, TOP + 9, 2], pushK(f, 855, 0.0012), { fov: 30 }), f, 855, 0.0025) },
   ],
   // 8: night, the lamp room: the burner is lit; push on the flame
   8: [
@@ -203,12 +210,12 @@ const CAMS: Record<number, Key[]> = {
   11: [{ f: 1232, s: (f) => dolly([-600, 230, -900], [-40, 30, 10], 1 / pushK(f, 1232, 0.0016), { fov: 26 }) }],
   // 12: Ducat at the gate, close, the empty sea behind
   12: [
-    { f: 1347, s: (f) => dolly([0.6, TOP + 1.65, 21.8], [0, TOP + 1.55, 18.8], pushK(f, 1347, 0.002), { fov: 30 }) },
-    { f: 1404, cut: true, s: (f) => dolly([0.25, TOP + 1.62, 20.6], [0, TOP + 1.6, 18.8], pushK(f, 1404, 0.0025), { fov: 30, roll: -0.03 }) },
+    { f: 1347, s: (f) => arc(dolly([0.6, TOP + 1.65, 21.8], [0, TOP + 1.55, 18.8], pushK(f, 1347, 0.002), { fov: 30 }), f, 1347, 0.002) },
+    { f: 1404, cut: true, s: (f) => arc(dolly([0.25, TOP + 1.62, 20.6], [0, TOP + 1.6, 18.8], pushK(f, 1404, 0.0025), { fov: 30, roll: -0.03 }), f, 1404, -0.002) },
   ],
   // 13: Lewis: MacKenzie on his hill; then over his shoulder to the far rock on the horizon
   13: [
-    { f: 1462, s: (f) => dolly(MG(-3.4, 1.7, 1.2), MG(0, 1.45, 0), pushK(f, 1462, 0.002), { fov: 30 }) },
+    { f: 1462, s: (f) => arc(dolly(MG(-3.4, 1.7, 1.2), MG(0, 1.45, 0), pushK(f, 1462, 0.002), { fov: 30 }), f, 1462, 0.0045) },
     { f: 1578, cut: true, s: (f) => dolly(MG(1.6, 2.0, 3.2), [-40, 52, 10], pushK(f, 1578, 0.0004), { fov: 9 }) },
   ],
   // 14: three keepers on the turf below the tower
@@ -239,16 +246,16 @@ const CAMS: Record<number, Key[]> = {
   // 23: Donald McArthur in the kitchen; closer on "standing in"
   23: [
     { f: 2466, s: (f) => dolly(R(0.8, 1.6, 4.6), R(0.2, 1.3, -0.5), pushK(f, 2466, 0.0018), { fov: 32 }) },
-    { f: 2566, cut: true, s: (f) => dolly(R(0.4, 1.6, 2.4), R(0.05, 1.5, -0.5), pushK(f, 2566, 0.0025), { fov: 30, roll: -0.03 }) },
+    { f: 2566, cut: true, s: (f) => arc(dolly(R(0.4, 1.6, 2.4), R(0.05, 1.5, -0.5), pushK(f, 2566, 0.0025), { fov: 30, roll: -0.03 }), f, 2566, 0.002) },
   ],
   // 24: Moore at the shore with his bag, looking out to sea; cut to his profile and the far horizon
   24: [
-    { f: 2642, s: (f) => dolly(SG(-26, 1.9, 4.5), SG(-19.5, 1.5, 0), pushK(f, 2642, 0.002), { fov: 30 }) },
-    { f: 2748, cut: true, s: (f) => dolly(SG(-14.5, 1.9, 3.5), SG(-24, 1.4, -0.5), pushK(f, 2748, 0.0015), { fov: 30 }) },
+    { f: 2642, s: (f) => arc(dolly(SG(-26, 1.9, 4.5), SG(-19.5, 1.5, 0), pushK(f, 2642, 0.002), { fov: 30 }), f, 2642, 0.002) },
+    { f: 2748, cut: true, s: (f) => arc(dolly(SG(-14.5, 1.9, 3.5), SG(-24, 1.4, -0.5), pushK(f, 2748, 0.0015), { fov: 30 }), f, 2748, -0.0025) },
   ],
   // 25: close on Moore; cut to the far rock on the grey horizon, the slowest push
   25: [
-    { f: 2808, s: (f) => dolly(SG(-22.3, 1.5, 1.1), SG(-19.5, 1.3, 0), pushK(f, 2808, 0.0025), { fov: 30 }) },
+    { f: 2808, s: (f) => arc(dolly(SG(-22.3, 1.5, 1.1), SG(-19.5, 1.3, 0), pushK(f, 2808, 0.0025), { fov: 30 }), f, 2808, 0.003) },
     { f: 2864, cut: true, s: (f) => dolly(SG(-21, 3.2, 0.5), [-40, 50, 10], pushK(f, 2864, 0.0006), { fov: 8 }) },
   ],
 };
