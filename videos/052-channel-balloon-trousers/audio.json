@@ -1,0 +1,230 @@
+{
+ "music": [
+  {
+   "from": 0,
+   "to": 4.5,
+   "mood": "hook"
+  },
+  {
+   "from": 4.5,
+   "to": 20.3,
+   "mood": "warm"
+  },
+  {
+   "from": 20.3,
+   "to": 34.9,
+   "mood": "tension"
+  },
+  {
+   "from": 34.9,
+   "to": 37.6,
+   "mood": "playful"
+  },
+  {
+   "from": 37.6,
+   "to": 43.3,
+   "mood": "mystery"
+  },
+  {
+   "from": 43.3,
+   "to": 51.4,
+   "mood": "playful"
+  },
+  {
+   "from": 51.4,
+   "to": 56.0,
+   "mood": "tension"
+  },
+  {
+   "from": 56.0,
+   "to": 56.8,
+   "mood": "none"
+  },
+  {
+   "from": 56.8,
+   "to": 68.6667,
+   "mood": "warm"
+  }
+ ],
+ "key": "F",
+ "bpm": 116,
+ "sfx": [
+  {
+   "t": 0.0,
+   "kind": "breeze",
+   "dur": 4.4,
+   "gain_db": -12
+  },
+  {
+   "t": 4.45,
+   "kind": "whoosh",
+   "dur": 0.5,
+   "gain_db": -12
+  },
+  {
+   "t": 4.6,
+   "kind": "water_bed",
+   "dur": 12.0,
+   "gain_db": -18
+  },
+  {
+   "t": 17.2,
+   "kind": "applause",
+   "dur": 3.0,
+   "gain_db": -10
+  },
+  {
+   "t": 17.25,
+   "kind": "rattle",
+   "dur": 0.6,
+   "gain_db": -14
+  },
+  {
+   "t": 20.2,
+   "kind": "water_bed",
+   "dur": 15.0,
+   "gain_db": -16
+  },
+  {
+   "t": 22.02,
+   "kind": "whoa",
+   "dur": 1.0,
+   "gain_db": -10
+  },
+  {
+   "t": 23.3,
+   "kind": "push_thump",
+   "gain_db": -8,
+   "pan": 0.2
+  },
+  {
+   "t": 24.05,
+   "kind": "push_thump",
+   "gain_db": -8,
+   "pan": -0.2
+  },
+  {
+   "t": 26.15,
+   "kind": "creak",
+   "dur": 0.8,
+   "gain_db": -12
+  },
+  {
+   "t": 27.55,
+   "kind": "whoosh",
+   "dur": 0.5,
+   "gain_db": -14
+  },
+  {
+   "t": 28.25,
+   "kind": "whoosh",
+   "dur": 0.5,
+   "gain_db": -14
+  },
+  {
+   "t": 32.28,
+   "kind": "whoosh",
+   "dur": 0.6,
+   "gain_db": -10,
+   "pan": 0.3
+  },
+  {
+   "t": 32.9,
+   "kind": "whoosh",
+   "dur": 0.5,
+   "gain_db": -10,
+   "pan": -0.2
+  },
+  {
+   "t": 33.86,
+   "kind": "whoosh",
+   "dur": 0.5,
+   "gain_db": -9,
+   "pan": 0.3
+  },
+  {
+   "t": 35.85,
+   "kind": "flag_flutter",
+   "dur": 1.6,
+   "gain_db": -14
+  },
+  {
+   "t": 37.6,
+   "kind": "breeze",
+   "dur": 6.0,
+   "gain_db": -14
+  },
+  {
+   "t": 39.4,
+   "kind": "bird_chirps",
+   "dur": 4.0,
+   "gain_db": -18
+  },
+  {
+   "t": 48.4,
+   "kind": "whoosh",
+   "dur": 0.6,
+   "gain_db": -11
+  },
+  {
+   "t": 49.2,
+   "kind": "whoosh",
+   "dur": 0.6,
+   "gain_db": -11
+  },
+  {
+   "t": 50.0,
+   "kind": "timber_tear",
+   "dur": 0.5,
+   "gain_db": -16
+  },
+  {
+   "t": 52.65,
+   "kind": "swing_squeak",
+   "gain_db": -12
+  },
+  {
+   "t": 54.1,
+   "kind": "creak",
+   "dur": 1.0,
+   "gain_db": -8
+  },
+  {
+   "t": 56.82,
+   "kind": "push_thump",
+   "gain_db": -4
+  },
+  {
+   "t": 56.95,
+   "kind": "oof",
+   "gain_db": -8
+  },
+  {
+   "t": 57.5,
+   "kind": "bird_chirps",
+   "dur": 6.0,
+   "gain_db": -18
+  },
+  {
+   "t": 59.9,
+   "kind": "stroll_step",
+   "gain_db": -14
+  },
+  {
+   "t": 60.4,
+   "kind": "stroll_step",
+   "gain_db": -14
+  },
+  {
+   "t": 60.9,
+   "kind": "stroll_step",
+   "gain_db": -14
+  },
+  {
+   "t": 64.6,
+   "kind": "bird_chirps",
+   "dur": 3.5,
+   "gain_db": -20
+  }
+ ]
+}

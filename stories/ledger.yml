@@ -709,3 +709,16 @@
   date: "2026-12-14"
   kind: "true"
   category: rescue
+- id: 052-channel-balloon-trousers
+  claim: "On the seventh of January 1785 Jean-Pierre Blanchard and the American doctor John Jeffries made the first flight across the English Channel in a hydrogen balloon from Dover, and to keep from sinking into the sea they threw out their ballast, food, silk oars and almost all their clothes, Blanchard's trousers included, then two bladders of their own urine, before landing in a forest near Guines, outside Calais, where locals gave them clothes."
+  topics: [blanchard-jeffries, channel-balloon-crossing, ballast-overboard, dover-1785]
+  sources:
+    - https://www.harvardmagazine.com/2021/05/treasure-clothes-overboard
+    - https://www.smithsonianmag.com/smart-news/on-this-day-in-1785-two-men-braved-death-when-they-flew-across-the-english-channel-in-a-balloon-180985724/
+  scores: {strange: 5, obscurity: 3, people: 5, visual: 5, provable: 5}
+  status: coded
+  reason: ""
+  video: 052-channel-balloon-trousers
+  date: "2026-12-16"
+  kind: "countdown"
+  category: aviation
