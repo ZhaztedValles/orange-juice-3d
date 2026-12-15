@@ -19,11 +19,14 @@ const glowDisc = (p: Pen) => { for (let k = 0; k < 6; k++) p.ell(128, 128, 120 -
 type Out = Stage;
 const fxAt = (out: Out, key: string, cw: number, ch: number, draw: (p: Pen) => void, x: number, y: number, z: number, w: number, h: number, rot = 0, soft = false) =>
   out.fx.push({ key, cw, ch, draw, x, y, z, w, h, rot, soft });
-/** spray bursting against the rocks: a puff growing and fading every `per` seconds */
+/** spray bursting against the rocks: a puff growing and fading every `per` seconds (it grows in from nothing over its
+ * first frames, so a burst never pops onto the screen) */
 const spray = (out: Out, t: number, x: number, y: number, z: number, per: number, ph: number, size = 3) => {
   const u = (((t + ph) % per) + per) % per / 1.4;
   if (u >= 1) return;
-  const uq = q(u, 30), sz = size * (0.4 + 0.8 * Math.sqrt(u));
+  const g = Math.min(1, u / 0.15), grow = g * g * (3 - 2 * g);
+  const uq = q(u, 30), sz = size * (0.4 + 0.8 * Math.sqrt(u)) * grow;
+  if (sz < 0.02) return;
   fxAt(out, `puff${uq}`, 300, 300, (p) => fxPuff(p, uq), x, y + 0.6 * size * u, z, sz, sz, 0, true);
 };
 const R = (x: number, z: number): V3 => at(ROOMS, x, 0, z);

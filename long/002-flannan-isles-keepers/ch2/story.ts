@@ -165,7 +165,7 @@ const CAMS: Record<number, Key[]> = {
   ],
   // 4: the island from high in the south: from the east landing across to the west landing
   4: [
-    { f: 355, s: (f) => ({ pos: [80, 300, 640], look: [150, 20, 30], fov: 22 }) },
+    { f: 355, s: (f) => dolly([80, 300, 640], [150, 20, 30], pushK(f, 355, 0.0012), { fov: 22 }) },
     { f: 455, dur: 40, s: (f) => truck({ pos: [-20, 300, 640], look: [-150, 20, 90], fov: 22 }, f, 455, -0.08, 0) },
   ],
   // 5: low on the water behind the landing boat rowing in to the west landing
@@ -253,7 +253,8 @@ const CAMS: Record<number, Key[]> = {
   ],
 };
 
-/** every in-shot cut frame (for shots.json) */
+/** every in-shot cut frame (for shots.json). shots.json `planned` also lists every phrase-subtitle swap frame: the
+ * engine swaps the subtitle hard (no animation), which on a calm, slowly creeping shot reads as a frame-diff spike */
 export const CUT_FRAMES = Object.values(CAMS).flatMap((ks) => ks.filter((k) => k.cut).map((k) => k.f));
 export const camAt = (id: number, f: number): Cam => run(CAMS[id], f);
 
