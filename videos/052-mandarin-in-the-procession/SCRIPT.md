@@ -1,0 +1,19 @@
+# Facts: Hyde Park, London, Thursday 1 May 1851, the opening of the Great Exhibition in the Crystal Palace (Paxton's glass building, 1,851 ft long, more than eighteen acres; Household Narrative). Queen Victoria's journal: "At half past 11 the whole procession in 9 State carriages was set in motion" from Buckingham Palace; Hyde Park was "filled with crowds as far as the eye could reach"; the Nave "was full of people, which had not been intended"; the royal party faced "the beautiful crystal fountain"; after the report the Archbishop of Canterbury offered "a short and appropriate prayer", followed by Handel's Hallelujah Chorus, "during which the Chinese Mandarin came forward and made his obeisance"; the procession was "beautifully arranged". Household Narrative of Current Events (Dickens, 1851): "The crowd kept flowing in for more than an hour", in such dense columns that the barriers around the throne were partly swept away; "The Duke of Wellington, as usual, arrived early", on his eighty-second birthday, and was applauded; "a buttoned Chinese mandarin, arrayed in the quaint and magnificent costume of his country" approached the Duke; "It was near twelve when the faint huzzas of crowds outside announced that the Queen had arrived", a flourish of trumpets inside; after the prayer and the singing the mandarin, "unable any longer to control his feelings, made his way through foreign diplomatists" and "at her request he was placed between the Archbishop of Canterbury and the Comptroller of the Household" in the procession, which moved round the building "amid vehement cheers and waving of hats and handkerchiefs"; "It proved that he was the mandarin Hesing, of the royal Chinese junk, now anchored in the Thames, for the inspection of the public." V&A (Selous painting of the opening): no official Chinese delegation attended; the 1852 key names him "Hee Sing", who "happened to be present"; recently identified as Xisheng (Hesing), who came to England in 1848 on the junk Keying, the first Chinese ship in British waters; he is painted among the dignitaries. More than 25,000 people attended on the day (V&A). His exact identity is described by the V&A as a recent suggestion; the 1851 press named him Hesing of the junk, as the video does. Where he walked relative to the Archbishop (in front or behind) is not stated: the video says "next to".
+Sources: https://www.djo.org.uk/household-narrative-of-current-events/year-1851/page-113.html, https://collections.vam.ac.uk/item/O8820/the-opening-of-the-great-oil-painting-selous-henry-courtney, https://historyhome.co.uk/peel/economic/exhib1.htm
+
+<!-- narration -->
+In eighteen fifty-one, a man from a ship that tourists paid to look at ended up in Queen Victoria's royal parade.
+It is the first of May, the big day the Great Exhibition opens in a huge palace of glass in Hyde Park.
+One hour to go, and the crowd floods in so thick that it shoves aside the rail around the throne.
+The Duke of Wellington turns up early, and it is his eighty-second birthday.
+A man in the grand robes of a Chinese mandarin walks up to him, and all who see it think he must be someone big.
+Thirty minutes to go, and nine state coaches set off from the palace.
+A few minutes to go, trumpets blare, and the Queen and Prince Albert stand by the crystal fountain.
+Zero, a prayer is said and the choir bursts into the Hallelujah Chorus.
+Right in the middle of the song, the mandarin pushes past the diplomats and bows low to the Queen.
+No one knows who he is, so at her wish he is put in the parade, next to the Archbishop.
+Off he marches as thousands cheer.
+Only later did they learn he was Hesing, from the Chinese junk Keying, moored in the Thames for the public to see.
+China had sent no guest at all.
+So the one man there for China that day came off a tourist boat.
+<!-- /narration -->

@@ -709,3 +709,17 @@
   date: "2026-12-14"
   kind: "true"
   category: rescue
+- id: 052-mandarin-in-the-procession
+  claim: "At the opening of the Great Exhibition in Hyde Park on the first of May 1851, a man in the robes of a Chinese mandarin, later named as Hesing of the Chinese junk Keying moored in the Thames for public visits, stepped forward and bowed to Queen Victoria during the Hallelujah Chorus and at her request was placed in the royal procession beside the Archbishop of Canterbury, although China had sent no official delegation."
+  topics: [hesing, keying-junk, great-exhibition-opening, royal-procession]
+  sources:
+    - https://www.djo.org.uk/household-narrative-of-current-events/year-1851/page-113.html
+    - https://collections.vam.ac.uk/item/O8820/the-opening-of-the-great-oil-painting-selous-henry-courtney
+    - https://historyhome.co.uk/peel/economic/exhib1.htm
+  scores: {strange: 5, obscurity: 4, people: 5, visual: 4, provable: 4}
+  status: coded
+  reason: ""
+  video: 052-mandarin-in-the-procession
+  date: "2026-12-16"
+  kind: "countdown"
+  category: ceremony
