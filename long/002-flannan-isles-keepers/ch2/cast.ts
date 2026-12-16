@@ -170,7 +170,7 @@ const family = (t: number, cam: CamInfo, out: Out) => {
 const waiting = (id: number, f: number, t: number, cam: CamInfo, out: Out) => {
   const fo: FrontOpts = { expr: id === 25 ? (f >= 2853 ? "nervous" : "neutral") : "smile_closed", look: -1 };
   if (id === 25) fo.blink = lidAt(t, MOORE.i, [2854 / FPS]); // the swap to "nervous" hides behind a blink
-  if (id === 24 && f >= 2748) put(cam, out, t, MOORE, ...SG(-19.5, 0, 0), { side: true, mirror: true, so: { expr: "neutral" } });
+  if (id === 24 && f >= 2752) put(cam, out, t, MOORE, ...SG(-19.5, 0, 0), { side: true, mirror: true, so: { expr: "neutral" } });
   else if (id === 25 && f >= 2864) put(cam, out, t, MOORE, ...SG(-19.5, 0, 0), { side: true, mirror: true, so: { expr: "nervous" } });
   else put(cam, out, t, MOORE, ...SG(-19.5, 0, 0), { fo });
   for (let k = 0; k < 3; k++) { const p = SG(-31.5 + k * 1.2, 0, -6 + k * 7); spray(out, t, p[0], 0.2, p[2], 3.4 + k * 0.5, k * 1.1 + hh(k, 2), 1.6); }
